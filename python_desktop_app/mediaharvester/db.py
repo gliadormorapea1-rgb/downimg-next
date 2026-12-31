@@ -20,8 +20,16 @@ class Store:
         now = time.time()
         with self.connect() as db:
             for item in items:
-                db.execute("INSERT OR IGNORE INTO jobs(url,kind,page,status,created,updated) VALUES(?,?,?,'queued',?,?)",
-                           (item["url"], item["kind"], item.get("page"), now, now))
+                db.execute("""INSERT INTO jobs(url,kind,page,status,created,updated)
+                    VALUES(?,?,?,'queued',?,?)
+                    ON CONFLICT(url) DO UPDATE SET
+                    kind=CASE WHEN jobs.status='done' THEN jobs.kind ELSE excluded.kind END,
+                    page=CASE WHEN jobs.status='done' THEN jobs.page ELSE excluded.page END,
+                    status=CASE WHEN jobs.status IN ('done','downloading') THEN jobs.status ELSE 'queued' END,
+                    attempts=CASE WHEN jobs.status IN ('done','downloading') THEN jobs.attempts ELSE 0 END,
+                    error=CASE WHEN jobs.status IN ('done','downloading') THEN jobs.error ELSE NULL END,
+                    updated=excluded.updated""",
+                    (item["url"], item["kind"], item.get("page"), now, now))
     def enqueue_selected(self, items):
         now = time.time()
         with self.connect() as db:
