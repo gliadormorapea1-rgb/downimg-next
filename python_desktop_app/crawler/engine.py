@@ -8,7 +8,7 @@ import urllib.robotparser
 from collections import deque
 from pathlib import Path
 from typing import Callable, Deque, Dict, Set, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 
 import aiohttp
 
@@ -365,11 +365,27 @@ class WebsiteCrawler:
                         pass
         try:
             timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
-            async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
-                ctype = resp.headers.get("Content-Type", "").lower()
-                if resp.status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
-                    return await resp.text(errors="replace")
-                self._emit_log("warning", f"HTTP {resp.status} ({ctype or 'unknown'}) for {url}")
+            current_url = url
+            for _ in range(6):
+                if is_blocked_site(current_url):
+                    self._emit_log("warning", f"Blocked redirect to adult-content URL: {current_url}")
+                    return ""
+                async with session.get(current_url, timeout=timeout, allow_redirects=False) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        location = resp.headers.get("Location")
+                        if not location:
+                            return ""
+                        current_url = urljoin(current_url, location)
+                        continue
+                    if is_blocked_site(str(resp.url)):
+                        self._emit_log("warning", f"Blocked redirect to adult-content URL: {resp.url}")
+                        return ""
+                    ctype = resp.headers.get("Content-Type", "").lower()
+                    if resp.status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
+                        return await resp.text(errors="replace")
+                    self._emit_log("warning", f"HTTP {resp.status} ({ctype or 'unknown'}) for {current_url}")
+                    return ""
+            self._emit_log("warning", f"Too many redirects while fetching {url}")
         except Exception as exc:
             self._emit_log("error", f"HTTP fetch failed for {url}: {exc}")
         return ""
