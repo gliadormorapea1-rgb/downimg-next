@@ -6,7 +6,7 @@ import re
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QTextEdit,QPushButton,
     QCheckBox,QListWidget,QLabel,QFileDialog,QMessageBox,QSpinBox,QGroupBox,QTableWidget,QTableWidgetItem,
-    QTabWidget,QHeaderView,QProgressBar,QLineEdit)
+    QTabWidget,QHeaderView,QProgressBar,QLineEdit,QComboBox)
 from .worker import CrawlWorker, PdfExtractWorker, IndexExistingWorker
 from .db import Store
 
@@ -56,7 +56,9 @@ class MainWindow(QMainWindow):
         self.scrolls=QSpinBox(); self.scrolls.setRange(1,30); self.scrolls.setValue(8)
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
         self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
-        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js)):
+        self.image_max_mb=QSpinBox(); self.image_max_mb.setRange(1,20480); self.image_max_mb.setValue(512); self.image_max_mb.setSuffix(" MB")
+        self.video_quality=QComboBox(); self.video_quality.addItem("أعلى جودة متاحة (مع دمج الصوت)", "best"); self.video_quality.addItem("أفضل جودة متوافقة بدون دمج", "compatible")
+        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js),("أقصى حجم للصورة",self.image_max_mb),("جودة الفيديو",self.video_quality)):
             if label: opts.addWidget(QLabel(label))
             opts.addWidget(widget)
         v.addLayout(opts)
@@ -115,7 +117,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self,"تنبيه",details); return
         self.pdf_candidates=[]; self.pdf_table.setRowCount(0); self.pdf_search.clear(); self.pdf_download.setEnabled(False)
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
-            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value()),False)
+            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value(),
+            image_max_mb=self.image_max_mb.value(),video_quality=self.video_quality.currentData()),False)
     def start_worker(self,worker,pdf_mode):
         self.pdf_download_mode=pdf_mode; self.start.setEnabled(False); self.pdf_download.setEnabled(False)
         self.stop.setEnabled(True); self.log.addItem("بدأت المهمة...")
