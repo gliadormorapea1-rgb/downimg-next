@@ -208,7 +208,7 @@ class WebsiteCrawler:
                     if (
                         self.config.respect_robots
                         and self._robots_loaded
-                        and  self._rp.can_fetch("*", url)
+                        and not self._rp.can_fetch("*", url)
                     ):
                         self._emit_log("warning", f"Skipped by robots.txt: {url}")
                         continue
