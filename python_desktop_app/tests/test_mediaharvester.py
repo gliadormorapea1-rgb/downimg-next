@@ -19,7 +19,6 @@ def test_extract_lazy_srcset_css_and_links():
     <body><img data-src='/img/a.jpg' srcset='/img/s.jpg 300w, /img/l.jpg 1200w'>
     <a href='/gallery'>Gallery</a><div style=\"background-image:url('/img/card.webp')\"></div></body></html>"""
     media, links = _extract(html, "https://example.test/start")
-    assert "https://example.test/img/a.jpg" in media
     assert "https://example.test/img/l.jpg" in media
     assert "https://example.test/img/bg.png" in media
     assert "https://example.test/img/card.webp" in media
@@ -83,3 +82,8 @@ def test_explicit_original_image_beats_thumbnail_srcset():
         srcset="/thumb/photo-320.jpg 320w, /large/photo-1600.jpg 1600w">"""
     media, _ = _extract(html, "https://example.test/gallery")
     assert media == ["https://example.test/full/photo.jpg"]
+
+def test_data_src_is_used_when_no_original_or_srcset_exists():
+    html = """<img data-src="/lazy/photo.jpg">"""
+    media, _ = _extract(html, "https://example.test/gallery")
+    assert media == ["https://example.test/lazy/photo.jpg"]
