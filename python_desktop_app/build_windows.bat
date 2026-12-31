@@ -35,7 +35,7 @@ if errorlevel 1 (
 
 echo [4/7] Building DownimgNext...
 if exist "dist\DownimgNext" rmdir /s /q "dist\DownimgNext"
-"%PY%" -m PyInstaller --noconfirm --windowed --onedir --name DownimgNext --distpath dist --workpath build\DownimgNext --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all fitz --collect-all openpyxl --collect-all certifi main.py
+"%PY%" -m PyInstaller --noconfirm --windowed --onedir --name DownimgNext --distpath dist --workpath build\DownimgNext --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all certifi main.py
 if errorlevel 1 goto :error
 
 echo [5/7] Building MediaHarvester...
