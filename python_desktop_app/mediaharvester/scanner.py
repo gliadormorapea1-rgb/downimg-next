@@ -15,6 +15,9 @@ def is_video_page(url):
     host = (urlparse(url).hostname or "").lower()
     return any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS)
 
+def is_stream_url(url):
+    return urlparse(url).path.lower().endswith((".m3u8",".mpd"))
+
 def classify_content_type(content_type):
     value=(content_type or "").split(";",1)[0].strip().lower()
     if value=="application/pdf": return "pdf"
