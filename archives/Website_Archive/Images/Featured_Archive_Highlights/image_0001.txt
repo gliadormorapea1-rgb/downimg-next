@@ -1,0 +1,26 @@
+Image filename: image_0001.jpg
+Image caption: Historic copper-clad astronomical observatory dome photographed during twilight observations above the mountain ridge.
+Image description: Constructed from riveted stone masonry and weathered copper plates, the dome shelters a classic refracting telescope still used for archival sky surveys.
+Surrounding context: Constructed from riveted stone masonry and weathered copper plates, the dome shelters a classic refracting telescope still used for archival sky surveys.
+Section heading: Featured Archive Highlights
+Page title: Universal Heritage Archive — Collections
+Original image URL: https://heritage-archive.example.org/media/observatory-dome.jpg
+Original webpage URL: https://heritage-archive.example.org/
+Alt text: Copper astronomical observatory dome
+Title attribute: Highland Observatory 1908
+Extraction method: figure_figcaption
+Confidence level: High
+
+Additional page references (2 total occurrences):
+--- Occurrence 1 ---
+Webpage URL: https://heritage-archive.example.org/
+Page title: Universal Heritage Archive — Collections
+Section heading: Featured Archive Highlights
+Caption: Historic copper-clad astronomical observatory dome photographed during twilight observations above the mountain ridge.
+Extraction method: figure_figcaption (High)
+--- Occurrence 2 ---
+Webpage URL: https://heritage-archive.example.org/science
+Page title: Science & Astronomy — Heritage Archive
+Section heading: Science & Astronomy
+Caption: Duplicate cross-reference of the highland observatory dome archived under the Astronomy catalog.
+Extraction method: figure_figcaption (High)

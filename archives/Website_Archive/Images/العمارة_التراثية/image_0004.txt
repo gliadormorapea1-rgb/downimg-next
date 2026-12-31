@@ -1,0 +1,12 @@
+Image filename: image_0004.jpg
+Image caption: فناء تاريخي بأقواس حجرية منحوتة وبركة مائية رخامية تعكس ضوء الظهيرة والظلال الهندسية.
+Image description: تجسد هذه العمارة التوازن بين الضوء والظل واستخدام المياه كعنصر تبريد طبيعي وجمال بصري داخل الفناء الداخلي.
+Surrounding context: تجسد هذه العمارة التوازن بين الضوء والظل واستخدام المياه كعنصر تبريد طبيعي وجمال بصري داخل الفناء الداخلي.
+Section heading: العمارة التراثية
+Page title: العمارة التراثية — أرشيف التراث
+Original image URL: https://heritage-archive.example.org/media/andalusian-courtyard.jpg
+Original webpage URL: https://heritage-archive.example.org/ar/architecture
+Alt text: فناء أندلسي بأقواس حجرية وبركة رخامية
+Title attribute: فناء الأقواس والبركة
+Extraction method: figure_figcaption
+Confidence level: High

@@ -1,0 +1,6 @@
+{
+  "name": "Universal Website Image & Caption Crawler",
+  "description": "Crawl accessible websites, download images with hash deduplication, extract original English and Arabic captions using DOM semantics, and export searchable archives with full PySide6 Windows desktop source.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
