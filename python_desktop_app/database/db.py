@@ -1,4 +1,5 @@
 """SQLite indexed database storing images and multi-page occurrences with Arabic/English search."""
+import json
 import sqlite3
 import threading
 from pathlib import Path
@@ -14,6 +15,9 @@ class ImageDatabase:
         self._lock = threading.Lock()
         self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.execute("PRAGMA busy_timeout = 5000")
+        self.conn.execute("PRAGMA synchronous = NORMAL")
         self._init_schema()
 
     def _init_schema(self) -> None:
@@ -46,7 +50,18 @@ class ImageDatabase:
                     extraction_method TEXT DEFAULT 'none',
                     confidence_level TEXT DEFAULT 'None',
                     search_blob TEXT DEFAULT '',
-                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    source_license TEXT DEFAULT '',
+                    license_url TEXT DEFAULT '',
+                    exif_json TEXT DEFAULT '{}',
+                    iptc_json TEXT DEFAULT '{}',
+                    metadata_json TEXT DEFAULT '{}',
+                    tags_json TEXT DEFAULT '[]',
+                    visual_hash TEXT DEFAULT '',
+                    download_error TEXT DEFAULT '',
+                    retry_count INTEGER DEFAULT 0,
+                    last_attempt_at TEXT DEFAULT '',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
 
                 CREATE TABLE IF NOT EXISTS occurrences (
@@ -70,9 +85,46 @@ class ImageDatabase:
                 CREATE INDEX IF NOT EXISTS idx_images_category ON images(category);
                 CREATE INDEX IF NOT EXISTS idx_images_search ON images(search_blob);
                 CREATE INDEX IF NOT EXISTS idx_occ_image ON occurrences(image_id);
+                CREATE INDEX IF NOT EXISTS idx_images_visual_hash ON images(visual_hash);
+                CREATE INDEX IF NOT EXISTS idx_images_license ON images(source_license);
                 """
             )
+            self._migrate_schema()
             self.conn.commit()
+
+    def _migrate_schema(self) -> None:
+        """Add new metadata fields to existing databases without discarding records."""
+        existing = {row["name"] for row in self.conn.execute("PRAGMA table_info(images)")}
+        migrations = {
+            "source_license": "TEXT DEFAULT ''",
+            "license_url": "TEXT DEFAULT ''",
+            "exif_json": "TEXT DEFAULT '{}'",
+            "iptc_json": "TEXT DEFAULT '{}'",
+            "metadata_json": "TEXT DEFAULT '{}'",
+            "tags_json": "TEXT DEFAULT '[]'",
+            "visual_hash": "TEXT DEFAULT ''",
+            "download_error": "TEXT DEFAULT ''",
+            "retry_count": "INTEGER DEFAULT 0",
+            "last_attempt_at": "TEXT DEFAULT ''",
+            "updated_at": "TEXT DEFAULT CURRENT_TIMESTAMP",
+        }
+        for name, definition in migrations.items():
+            if name not in existing:
+                self.conn.execute(f"ALTER TABLE images ADD COLUMN {name} {definition}")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_images_visual_hash ON images(visual_hash)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_images_license ON images(source_license)")
+
+    @staticmethod
+    def _json_text(value: Any, default: Any) -> str:
+        if value is None:
+            value = default
+        if isinstance(value, str):
+            try:
+                json.loads(value)
+                return value
+            except (TypeError, ValueError):
+                pass
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
     def find_by_hash(self, image_hash: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -107,8 +159,10 @@ class ImageDatabase:
                     image_url, source_webpage_url, source_domain, page_title, section_heading,
                     caption, description, surrounding_text, alt_text, title_attr,
                     width, height, file_size, image_format, download_status,
-                    extraction_method, confidence_level, search_blob
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    extraction_method, confidence_level, search_blob, source_license, license_url,
+                    exif_json, iptc_json, metadata_json, tags_json, visual_hash, download_error,
+                    retry_count, last_attempt_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     data["local_filename"],
@@ -134,6 +188,16 @@ class ImageDatabase:
                     data.get("extraction_method", "none"),
                     data.get("confidence_level", "None"),
                     search_blob,
+                    data.get("source_license", ""),
+                    data.get("license_url", ""),
+                    self._json_text(data.get("exif"), {}),
+                    self._json_text(data.get("iptc"), {}),
+                    self._json_text(data.get("metadata"), {}),
+                    self._json_text(data.get("tags"), []),
+                    data.get("visual_hash", ""),
+                    data.get("download_error", ""),
+                    int(data.get("retry_count", 0)),
+                    data.get("last_attempt_at", ""),
                 ),
             )
             image_id = int(cur.lastrowid)
