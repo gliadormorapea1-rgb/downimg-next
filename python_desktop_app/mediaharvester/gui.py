@@ -62,7 +62,7 @@ class MainWindow(QMainWindow):
         v.addLayout(opts)
         folder=QHBoxLayout(); self.folder=QLabel(str(self.output)); choose=QPushButton("اختيار مجلد"); choose.clicked.connect(self.choose_folder)
         folder.addWidget(self.folder,1); folder.addWidget(choose); v.addLayout(folder)
-        buttons=QHBoxLayout(); self.start=QPushButton("ابدأ الفحص والتنزيل"); self.start.clicked.connect(self.start_job)
+        buttons=QHBoxLayout(); self.start=QPushButton("ابدأ الفحص والتنزيل المباشر"); self.start.clicked.connect(self.start_job)
         self.stop=QPushButton("إيقاف بعد الملف الحالي"); self.stop.setEnabled(False); self.stop.clicked.connect(self.stop_job)
         refresh=QPushButton("تحديث المكتبة"); refresh.clicked.connect(self.refresh_library)
         for b in (self.start,self.stop,refresh): buttons.addWidget(b)
