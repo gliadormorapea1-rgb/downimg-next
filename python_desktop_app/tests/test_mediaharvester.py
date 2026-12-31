@@ -131,7 +131,7 @@ def test_hls_and_dash_manifests_are_sent_to_video_downloader(monkeypatch, tmp_pa
     monkeypatch.setattr(downloader, "validate_public_url", lambda url: True)
     monkeypatch.setattr(
         downloader, "download_video_page",
-        lambda url, root, progress=None: calls.append((url, root)) or expected,
+        lambda url, root, progress=None, video_quality="best": calls.append((url, root, video_quality)) or expected,
     )
 
     result = downloader.download_file(
@@ -141,7 +141,7 @@ def test_hls_and_dash_manifests_are_sent_to_video_downloader(monkeypatch, tmp_pa
     )
 
     assert result == expected
-    assert calls == [("https://cdn.example.test/master.m3u8?token=abc", tmp_path)]
+    assert calls == [("https://cdn.example.test/master.m3u8?token=abc", tmp_path, "best")]
     assert downloader.is_stream_manifest_url("https://cdn.example.test/stream.mpd")
     assert not downloader.is_stream_manifest_url("https://cdn.example.test/movie.mp4")
 
