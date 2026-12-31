@@ -53,6 +53,11 @@ def _inspect_image_bytes(data: bytes, url: str, content_type: str) -> Tuple[str,
 
 def _extract_embedded_metadata(data: bytes) -> Dict:
     """Extract useful embedded metadata while excluding sensitive device/location identifiers."""
+    if b"<svg" in data[:1024].lower():
+        return {
+            "exif": {}, "iptc": {},
+            "metadata": {"format": "svg", "embedded_exif_found": False, "iptc_extracted": False},
+        }
     with Image.open(BytesIO(data)) as im:
         exif_data = {}
         sensitive_tags = {
