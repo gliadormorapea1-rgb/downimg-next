@@ -107,13 +107,30 @@ def _browser_extract(page,url,scroll_steps):
         data=page.evaluate("""() => {
           const m=new Set(),l=new Set();
           const add=(v,d=m)=>{if(!v||typeof v!=='string')return;v=v.trim();if(!v||/^(data:|blob:|javascript:)/i.test(v))return;try{d.add(new URL(v,location.href).href)}catch(e){}};
-          for(const e of document.querySelectorAll('img,source,video,a,iframe,embed,object,input')) {
+          const bestSrcset = s => {
+            if(!s)return null;
+            const items=s.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{
+              const p=x.split(/\\s+/); const d=p[1]||''; const n=parseFloat(d)||0;
+              return {url:p[0],score:d.endsWith('w')?n*100000:n};
+            }).sort((a,b)=>b.score-a.score);
+            return items.length?items[0].url:null;
+          };
+          for(const e of document.querySelectorAll('img')) {
+            let chosen=null;
+            for(const a of ['data-full','data-original','data-zoom-image','data-hi-res-src','data-large-file','data-original-srcset','data-lazy-srcset','data-srcset','srcset','data-src','data-lazy-src','src']) {
+              const v=e.getAttribute(a);
+              if(!v)continue;
+              chosen=a.toLowerCase().includes('srcset')?bestSrcset(v):v;
+              if(chosen)break;
+            }
+            if(chosen)add(chosen,m); else if(e.currentSrc)add(e.currentSrc,m);
+          }
+          for(const e of document.querySelectorAll('source,video,a,iframe,embed,object,input')) {
             const d=e.tagName==='A'?l:m;
             for(const a of ['src','href','poster','data-src','data-original','data-lazy-src','data-url','data-file','data'])add(e.getAttribute(a),d);
-            for(const a of ['srcset','data-srcset','data-lazy-srcset']){const s=e.getAttribute(a);if(s){const p=s.split(',').map(x=>x.trim()).filter(Boolean);if(p.length)add(p[p.length-1].split(/\s+/)[0],m);}}
-            if(e.currentSrc)add(e.currentSrc,m);
+            for(const a of ['srcset','data-srcset','data-lazy-srcset'])add(bestSrcset(e.getAttribute(a)),m);
           }
-          for(const e of document.querySelectorAll('[style*="url("],style')){const s=e.getAttribute('style')||e.textContent||'';for(const x of s.matchAll(/url\([\s\\"']*([^\s\\"')]+)[\s\\"']*\)/gi))add(x[1],m);}
+          for(const e of document.querySelectorAll('[style*="url("],style')){const s=e.getAttribute('style')||e.textContent||'';for(const x of s.matchAll(/url\\([\\s\\\\\"']*([^\\s\\\\\"')]+)[\\s\\\\\"']*\\)/gi))add(x[1],m);}
           for(const e of performance.getEntriesByType('resource'))add(e.name,m);
           for(const e of document.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"]'))add(e.content,m);
           return {media:[...m],links:[...l]};
