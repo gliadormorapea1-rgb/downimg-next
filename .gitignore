@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Python desktop build/runtime artifacts
+python_desktop_app/.venv/
+python_desktop_app/playwright-browsers/
+python_desktop_app/Website_Archive/
+python_desktop_app/.mediaharvester/
+python_desktop_app/*.spec
+__pycache__/
+.pytest_cache/
