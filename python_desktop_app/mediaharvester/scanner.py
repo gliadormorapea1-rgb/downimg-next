@@ -72,11 +72,11 @@ def _extract(html, base):
         candidates=[]
         for rank,attr in enumerate(image_attrs):
             value=el.get(attr)
-            if value: candidates.append((len(image_attrs)-rank,urljoin(base,str(value).strip())))
+            if value: candidates.append(((1000-rank) if attr in image_attrs[:5] else (300-rank),urljoin(base,str(value).strip())))
         for attr in ("data-original-srcset","data-lazy-srcset","data-srcset","srcset"):
             values=_srcset_urls(el.get(attr),base)
             for index,value in enumerate(values):
-                candidates.append((100+len(values)-index,value))
+                candidates.append((500-index,value))
         if candidates: media.append(max(candidates,key=lambda item:item[0])[1])
     for el in soup.find_all(True):
         tag=el.name.lower()
