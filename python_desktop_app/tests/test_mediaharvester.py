@@ -107,7 +107,8 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
         return root / "Images" / "original.jpg", "sha256", 123
 
     def fake_scan(url, kinds, max_pages, depth, sitemap, progress=None,
-                  render_js=True, scroll_steps=8, on_discovered=None):
+                  render_js=True, scroll_steps=8, on_discovered=None, respect_robots=True):
+        assert respect_robots is False
         on_discovered(item)
         assert downloaded.wait(3), "download did not begin while scanning"
         return [item]
@@ -116,7 +117,7 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
     monkeypatch.setattr(worker_module, "scan_site", fake_scan)
     monkeypatch.setattr(worker_module, "register_image", lambda *args, **kwargs: None)
 
-    worker = CrawlWorker(["https://example.test/gallery"], {"image"}, tmp_path)
+    worker = CrawlWorker(["https://example.test/gallery"], {"image"}, tmp_path, respect_robots=False)
     worker.run()
     assert downloaded.is_set()
     assert worker.store.counts().get("done") == 1
@@ -194,3 +195,17 @@ def test_video_quality_best_uses_separate_streams_only_with_ffmpeg(monkeypatch, 
     downloader.download_video_page("https://example.test/video", tmp_path, video_quality="best")
     assert captured["format"] == "bestvideo*+bestaudio/best"
     assert captured["merge_output_format"] == "mkv"
+
+
+def test_adult_site_domains_are_blocked_in_mediaharvester():
+    from utils.site_policy import is_blocked_site
+    assert is_blocked_site("https://www.xvideos.com/")
+    assert is_blocked_site("https://subdomain.adult.example/path")
+    assert not is_blocked_site("https://example.org/gallery")
+
+
+def test_scanner_rejects_adult_site_before_network_access():
+    import pytest
+    from mediaharvester.scanner import scan_site
+    with pytest.raises(ValueError, match="المحتوى الإباحي"):
+        scan_site("https://www.xvideos.com/", {"image"}, render_js=False)
