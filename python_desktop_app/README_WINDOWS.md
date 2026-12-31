@@ -24,16 +24,17 @@ This repository contains two desktop tools that share one Python environment, on
 - Expected-vs-downloaded image count report and persistent SQLite download history.
 - yt-dlp support for supported public video pages; no DRM, paywall or login bypass.
 
-## Quick start from source
+## Quick start on Windows
 1. Install Python 3.11 x64.
-2. Double-click run_windows.bat.
-3. Choose 1 for DownimgNext or 2 for MediaHarvester.
-4. On first launch, the script creates .venv, installs missing requirements and downloads Chromium only if its local cache is absent. Subsequent launches reuse the existing environment and browser.
+2. Double-click `install_windows.bat`. It builds and installs both apps for the current Windows user.
+3. If Inno Setup 6 is installed, the combined setup wizard opens. Otherwise the BAT copies the built folders to `%LOCALAPPDATA%\\Programs\\Downimg Suite` and creates Start Menu shortcuts.
+4. Open DownimgNext or MediaHarvester manually from the Start Menu. The installer does not launch either app.
+5. If you are only rebuilding, run `build_windows.bat`; to launch an already-built copy from the repository folder, use `run_windows.bat`.
 
 ## Build both Windows applications
 1. Install Python 3.11 x64.
 2. Optional: install Inno Setup 6 to create a combined setup EXE.
-3. Run build_windows.bat (or compatibility alias build_exe.bat). Existing packages and Chromium are reused. PyInstaller work caches are retained; the broad `--collect-all PySide6` scan and forced `--clean` rebuild are removed.
+3. Run build_windows.bat (or compatibility alias build_exe.bat). Close both apps first; the builder checks and refuses to remove files belonging to a running app. Existing packages and Chromium are reused. PyInstaller work caches are retained.
 4. Outputs:
    - dist\\DownimgNext\\DownimgNext.exe
    - dist\\MediaHarvester\\MediaHarvester.exe
@@ -73,3 +74,13 @@ pytest -q tests
 - Windows EXEs and installer must be built on Windows; they cannot be validated in this Linux environment.
 - Dynamic discovery is bounded by configured page/depth/scroll limits. Login-only, DRM-protected, blocked or interaction-only content may not be accessible.
 - Respect site terms, copyright, robots.txt and applicable download permissions.
+
+
+## Manual-by-default behavior
+
+- Installing the suite only copies files and creates shortcuts; neither application is started.
+- No Windows startup entry, scheduled task, Windows service, or background agent is registered.
+- No website crawl, media download, PDF extraction, old-library indexing, or dataset generation starts during installation or app launch.
+- MediaHarvester starts with Images, PDFs, Videos, Sitemap discovery, and JavaScript rendering all unchecked. Select each desired action explicitly.
+- DownimgNext starts with JavaScript rendering disabled. Respect robots.txt remains enabled as a protective default.
+- The installer requests no administrator elevation and installs per-user by default.

@@ -7,7 +7,7 @@ AppId={{7D59D6B7-3F1E-49C4-93E4-DA3A4B5E1101}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\Downimg Suite
+DefaultDirName={localappdata}\Programs\Downimg Suite
 DefaultGroupName={#AppName}
 OutputDir=..\dist\installer
 OutputBaseFilename=DownimgSuite-Setup
@@ -15,6 +15,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64
+PrivilegesRequired=lowest
+DisableProgramGroupPage=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -27,10 +29,10 @@ Source: "..\dist\DownimgNext\*"; DestDir: "{app}\DownimgNext"; Flags: ignorevers
 Source: "..\dist\MediaHarvester\*"; DestDir: "{app}\MediaHarvester"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\DownimgNext"; Filename: "{app}\DownimgNext\DownimgNext.exe"
-Name: "{group}\MediaHarvester"; Filename: "{app}\MediaHarvester\MediaHarvester.exe"
-Name: "{autodesktop}\DownimgNext"; Filename: "{app}\DownimgNext\DownimgNext.exe"; Tasks: desktopicon
-Name: "{autodesktop}\MediaHarvester"; Filename: "{app}\MediaHarvester\MediaHarvester.exe"; Tasks: desktopicon
+Name: "{group}\DownimgNext"; Filename: "{app}\DownimgNext\DownimgNext.exe"; WorkingDir: "{app}\DownimgNext"
+Name: "{group}\MediaHarvester"; Filename: "{app}\MediaHarvester\MediaHarvester.exe"; WorkingDir: "{app}\MediaHarvester"
+Name: "{autodesktop}\DownimgNext"; Filename: "{app}\DownimgNext\DownimgNext.exe"; WorkingDir: "{app}\DownimgNext"; Tasks: desktopicon
+Name: "{autodesktop}\MediaHarvester"; Filename: "{app}\MediaHarvester\MediaHarvester.exe"; WorkingDir: "{app}\MediaHarvester"; Tasks: desktopicon
 
-[Run]
-Filename: "{app}\DownimgNext\DownimgNext.exe"; Description: "Launch DownimgNext"; Flags: postinstall nowait skipifsilent
+; Deliberately no [Run] section: installation never starts either application.
+; No auto-start, scheduled task, service, or background agent is registered.
