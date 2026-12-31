@@ -18,6 +18,9 @@ This repository contains two desktop tools that share one Python environment, on
 - Sitemap discovery, bounded same-site crawling, robots.txt checks.
 - JavaScript/Playwright rendering, network-resource discovery, CSS backgrounds and lazy-loaded media.
 - Real byte-level download progress, resumable partial files and retry queue.
+- AI Dataset export: downloaded images are deduplicated by SHA-256 and indexed with source provenance, dimensions, blank annotation fields, and explicit unreviewed/unverified status.
+- PDF-to-dataset extraction: select one or more PDFs and extract embedded raster figures with page number and image bounding-box metadata.
+- Existing local `Images` and `PDFs` folders can be indexed into `AI_Dataset` without downloading the source files again.
 - Expected-vs-downloaded image count report and persistent SQLite download history.
 - yt-dlp support for supported public video pages; no DRM, paywall or login bypass.
 
@@ -25,12 +28,12 @@ This repository contains two desktop tools that share one Python environment, on
 1. Install Python 3.11 x64.
 2. Double-click run_windows.bat.
 3. Choose 1 for DownimgNext or 2 for MediaHarvester.
-4. On first launch, the script creates .venv, installs combined requirements and downloads Chromium.
+4. On first launch, the script creates .venv, installs missing requirements and downloads Chromium only if its local cache is absent. Subsequent launches reuse the existing environment and browser.
 
 ## Build both Windows applications
 1. Install Python 3.11 x64.
 2. Optional: install Inno Setup 6 to create a combined setup EXE.
-3. Run build_windows.bat (or compatibility alias build_exe.bat).
+3. Run build_windows.bat (or compatibility alias build_exe.bat). Existing packages and Chromium are reused. PyInstaller work caches are retained; the broad `--collect-all PySide6` scan and forced `--clean` rebuild are removed.
 4. Outputs:
    - dist\\DownimgNext\\DownimgNext.exe
    - dist\\MediaHarvester\\MediaHarvester.exe
@@ -47,6 +50,17 @@ python -m playwright install chromium
 python main.py
 python mediaharvester_main.py
 ```
+
+## AI Dataset output
+
+MediaHarvester writes to `<output>/AI_Dataset/`:
+- `images/` — content-addressed image files (same SHA-256 is stored once).
+- `metadata/<sha256>.json` — per-image provenance, PDF page/bounding box when available, dimensions, license/review state, and annotation slots.
+- `manifest.jsonl` — one machine-readable JSON record per unique image.
+
+New downloads are indexed automatically. Use **AI Dataset → Index old downloads** to prepare files already present in `<output>/Images` and `<output>/PDFs` without fetching them again. The PDF extraction tab can also process manually selected PDFs from any folder. Embedded images smaller than 128×128 pixels are skipped by default to reduce logos and tiny decorative assets.
+
+Important: extraction does not assign disease labels or verify reuse rights. Every record starts with `license.status=unverified`, `review.status=unreviewed`, and `training_eligible=false`. Review licensing and diagnosis before allowing any item into a training split. The extractor collects embedded raster images; vector-only figures and scanned pages that contain no embedded image objects are not automatically converted in this version.
 
 ## Tests
 ```cmd
