@@ -17,8 +17,8 @@ def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
         value = line.strip().rstrip(",;")
         if not value:
             continue
-        markdown_links = re.findall(r"!?\\[[^\\]]*\\]\\((https?://[^\\s)]+)(?:\\s+[^)]*)?\\)", value)
-        candidates = markdown_links or re.findall(r"https?://[^\\s<>\"']+", value)
+        markdown_links = re.findall(r"\]\((https?://[^)\s]+)", value)
+        candidates = markdown_links or re.findall(r"https?://[^\s<>\"']+", value)
         if not candidates:
             invalid.append(value)
             continue
