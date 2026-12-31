@@ -22,9 +22,27 @@ class Store:
             for item in items:
                 db.execute("INSERT OR IGNORE INTO jobs(url,kind,page,status,created,updated) VALUES(?,?,?,'queued',?,?)",
                            (item["url"], item["kind"], item.get("page"), now, now))
-    def next_job(self):
+    def enqueue_selected(self, items):
+        now = time.time()
         with self.connect() as db:
-            row = db.execute("SELECT * FROM jobs WHERE status IN ('queued','retry') ORDER BY id LIMIT 1").fetchone()
+            for item in items:
+                db.execute("""INSERT INTO jobs(url,kind,page,status,attempts,error,output,sha256,bytes,created,updated)
+                    VALUES(?,?,?,'queued',0,NULL,NULL,NULL,0,?,?)
+                    ON CONFLICT(url) DO UPDATE SET kind=excluded.kind,page=excluded.page,
+                    status=CASE WHEN jobs.status='done' THEN 'done' ELSE 'queued' END,
+                    attempts=CASE WHEN jobs.status='done' THEN jobs.attempts ELSE 0 END,
+                    error=CASE WHEN jobs.status='done' THEN jobs.error ELSE NULL END,
+                    updated=excluded.updated""",
+                    (item["url"],item["kind"],item.get("page"),now,now))
+    def next_job(self, only_urls=None):
+        with self.connect() as db:
+            if only_urls is not None:
+                values=list(dict.fromkeys(only_urls))
+                if not values: return None
+                marks=",".join("?" for _ in values)
+                row=db.execute(f"SELECT * FROM jobs WHERE status IN ('queued','retry') AND url IN ({marks}) ORDER BY id LIMIT 1",values).fetchone()
+            else:
+                row = db.execute("SELECT * FROM jobs WHERE status IN ('queued','retry') ORDER BY id LIMIT 1").fetchone()
             if row:
                 db.execute("UPDATE jobs SET status='downloading',attempts=attempts+1,updated=? WHERE id=?", (time.time(), row["id"]))
                 return dict(row)
@@ -49,12 +67,10 @@ class Store:
         with self.connect() as db:
             return {r["status"]: r["n"] for r in db.execute("SELECT status,count(*) n FROM jobs GROUP BY status")}
     def statuses_for_urls(self, urls):
-        values = list(dict.fromkeys(urls))
-        result = {}
+        values = list(dict.fromkeys(urls)); result = {}
         with self.connect() as db:
             for start in range(0, len(values), 400):
-                part = values[start:start+400]
-                marks = ",".join("?" for _ in part)
+                part = values[start:start+400]; marks = ",".join("?" for _ in part)
                 for row in db.execute(f"SELECT url,kind,status FROM jobs WHERE url IN ({marks})", part):
                     result[row["url"]] = dict(row)
         return result
