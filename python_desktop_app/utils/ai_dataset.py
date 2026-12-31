@@ -57,16 +57,16 @@ def register_image(
     }
 
     with _MANIFEST_LOCK:
-        if not dataset_image.exists():
-            shutil.copy2(image_path, dataset_image)
-
         is_new = not metadata_path.exists()
         if not is_new:
             record = json.loads(metadata_path.read_text(encoding="utf-8"))
+            dataset_image = dataset_root / record["image"]
             sources = record.setdefault("sources", [])
             if source not in sources:
                 sources.append(source)
         else:
+            if not dataset_image.exists():
+                shutil.copy2(image_path, dataset_image)
             record: dict[str, Any] = {
                 "image_id": digest,
                 "image": f"images/{dataset_name}",
