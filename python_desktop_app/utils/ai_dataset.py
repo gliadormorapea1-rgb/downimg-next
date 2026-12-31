@@ -28,7 +28,7 @@ def register_image(
     source_type: str = "website",
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Copy/deduplicate an image and atomically maintain its provenance manifest.
+    """Copy/deduplicate an image and maintain its provenance.
 
     Labels intentionally remain empty. Downloading/extracting an image is not
     evidence that its diagnosis, license, or training suitability is verified.
@@ -60,7 +60,8 @@ def register_image(
         if not dataset_image.exists():
             shutil.copy2(image_path, dataset_image)
 
-        if metadata_path.exists():
+        is_new = not metadata_path.exists()
+        if not is_new:
             record = json.loads(metadata_path.read_text(encoding="utf-8"))
             sources = record.setdefault("sources", [])
             if source not in sources:
@@ -97,21 +98,9 @@ def register_image(
                     record[key] = value
 
         metadata_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-        rows = []
-        found = False
-        if manifest.exists():
-            for line in manifest.read_text(encoding="utf-8").splitlines():
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if item.get("image_id") == digest:
-                    if not found:
-                        rows.append(json.dumps(record, ensure_ascii=False))
-                        found = True
-                else:
-                    rows.append(json.dumps(item, ensure_ascii=False))
-        if not found:
-            rows.append(json.dumps(record, ensure_ascii=False))
-        manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        # Append only for a new digest. Avoid rescanning/re-writing a huge JSONL
+        # manifest on every downloaded image (quadratic work for large crawls).
+        if is_new:
+            with manifest.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
     return record
