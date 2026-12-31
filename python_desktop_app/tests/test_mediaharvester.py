@@ -73,7 +73,13 @@ def test_markdown_link_uses_destination_not_link_label():
 
 def test_srcset_prefers_largest_image_variant():
     html = """<img src="/thumb/photo-320.jpg"
-        data-original="/full/photo.jpg"
         srcset="/thumb/photo-320.jpg 320w, /large/photo-1600.jpg 1600w">"""
     media, _ = _extract(html, "https://example.test/gallery")
     assert media == ["https://example.test/large/photo-1600.jpg"]
+
+def test_explicit_original_image_beats_thumbnail_srcset():
+    html = """<img src="/thumb/photo-320.jpg"
+        data-original="/full/photo.jpg"
+        srcset="/thumb/photo-320.jpg 320w, /large/photo-1600.jpg 1600w">"""
+    media, _ = _extract(html, "https://example.test/gallery")
+    assert media == ["https://example.test/full/photo.jpg"]
