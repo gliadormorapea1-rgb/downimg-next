@@ -141,3 +141,98 @@ def test_database_persists_license_exif_tags_and_retry_metadata(tmp_path: Path):
     assert db.conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert db.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
     db.close()
+
+
+def test_embedded_exif_is_extracted_without_location_or_serials():
+    from io import BytesIO
+    from PIL import Image
+    from downloader.image_downloader import _extract_embedded_metadata
+
+    image = Image.new("RGB", (24, 18), "white")
+    exif = Image.Exif()
+    exif[270] = "A sample image description"
+    exif[271] = "Example camera maker"
+    exif[272] = "Example camera model"
+    exif[42033] = "private-camera-serial"
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", exif=exif)
+
+    metadata = _extract_embedded_metadata(buffer.getvalue())
+    assert metadata["exif"]["ImageDescription"] == "A sample image description"
+    assert metadata["exif"]["Make"] == "Example camera maker"
+    assert "BodySerialNumber" not in metadata["exif"]
+    assert metadata["metadata"]["embedded_exif_found"] is True
+    assert metadata["iptc"] == {}
+
+
+def test_svg_metadata_extraction_does_not_require_pillow():
+    from downloader.image_downloader import _extract_embedded_metadata
+
+    metadata = _extract_embedded_metadata(
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'
+    )
+    assert metadata["metadata"]["format"] == "svg"
+    assert metadata["exif"] == {}
+
+
+def test_database_migrates_legacy_images_table_without_losing_rows(tmp_path: Path):
+    import sqlite3
+
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE images (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            local_filename TEXT NOT NULL,
+            local_file_path TEXT NOT NULL,
+            txt_file_path TEXT NOT NULL,
+            category TEXT NOT NULL,
+            image_hash TEXT UNIQUE,
+            image_url TEXT NOT NULL,
+            source_webpage_url TEXT NOT NULL,
+            source_domain TEXT NOT NULL,
+            page_title TEXT DEFAULT '',
+            section_heading TEXT DEFAULT '',
+            caption TEXT DEFAULT '',
+            description TEXT DEFAULT '',
+            surrounding_text TEXT DEFAULT '',
+            alt_text TEXT DEFAULT '',
+            title_attr TEXT DEFAULT '',
+            width INTEGER DEFAULT 0,
+            height INTEGER DEFAULT 0,
+            file_size INTEGER DEFAULT 0,
+            image_format TEXT DEFAULT '',
+            download_status TEXT NOT NULL,
+            extraction_method TEXT DEFAULT 'none',
+            confidence_level TEXT DEFAULT 'None',
+            search_blob TEXT DEFAULT '',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO images (
+            local_filename, local_file_path, txt_file_path, category, image_hash,
+            image_url, source_webpage_url, source_domain, download_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "legacy.jpg", "Images/legacy.jpg", "Images/legacy.txt", "Legacy",
+            "legacy-hash", "https://example.org/legacy.jpg",
+            "https://example.org/page", "example.org", "downloaded",
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    db = ImageDatabase(db_path)
+    row = db.find_by_hash("legacy-hash")
+    assert row is not None
+    assert row["local_filename"] == "legacy.jpg"
+    assert row["source_license"] == ""
+    assert row["tags_json"] == "[]"
+    assert row["retry_count"] == 0
+    assert "updated_at" in row.keys()
+    db.close()
