@@ -118,3 +118,27 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
     worker.run()
     assert downloaded.is_set()
     assert worker.store.counts().get("done") == 1
+
+
+def test_hls_and_dash_manifests_are_sent_to_video_downloader(monkeypatch, tmp_path):
+    from mediaharvester import downloader
+
+    calls = []
+    expected = (tmp_path / "Videos" / "assembled.mkv", "digest", 123456)
+
+    monkeypatch.setattr(downloader, "validate_public_url", lambda url: True)
+    monkeypatch.setattr(
+        downloader, "download_video_page",
+        lambda url, root, progress=None: calls.append((url, root)) or expected,
+    )
+
+    result = downloader.download_file(
+        "https://cdn.example.test/master.m3u8?token=abc",
+        "video",
+        tmp_path,
+    )
+
+    assert result == expected
+    assert calls == [("https://cdn.example.test/master.m3u8?token=abc", tmp_path)]
+    assert downloader.is_stream_manifest_url("https://cdn.example.test/stream.mpd")
+    assert not downloader.is_stream_manifest_url("https://cdn.example.test/movie.mp4")
