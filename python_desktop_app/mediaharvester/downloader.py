@@ -6,6 +6,8 @@ import requests
 from .scanner import UA, validate_public_url
 
 FOLDERS = {"image":"Images","pdf":"PDFs","video":"Videos"}
+STREAM_MANIFEST_EXTS = {".m3u8", ".mpd"}
+
 
 def safe_name(url, content_type=None):
     name = Path(unquote(urlparse(url).path)).name or "download"
@@ -15,6 +17,7 @@ def safe_name(url, content_type=None):
         if ext: name += ext
     return name[:180]
 
+
 def file_hash(path):
     digest = hashlib.sha256(); size = 0
     with Path(path).open("rb") as stream:
@@ -22,9 +25,21 @@ def file_hash(path):
             digest.update(chunk); size += len(chunk)
     return digest.hexdigest(), size
 
+
 def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None):
     if kind not in FOLDERS: raise ValueError("Unsupported media type")
     if not validate_public_url(url): raise ValueError("رفض رابط تنزيل غير عام أو غير صالح")
+
+    # An HLS/DASH URL is a playlist/manifest, not the actual video file.
+    # Downloading it with requests saves only a tiny text document.
+    if kind == "video" and Path(urlparse(url).path).suffix.lower() in STREAM_MANIFEST_EXTS:
+        def manifest_progress(data):
+            if progress and data.get("status") == "downloading":
+                done = int(data.get("downloaded_bytes") or 0)
+                total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
+                progress(done, int(total))
+        return download_video_page(url, root, manifest_progress)
+
     folder = Path(root) / FOLDERS[kind]; folder.mkdir(parents=True, exist_ok=True)
     last_error = None
     for attempt in range(retries):
@@ -78,6 +93,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
             if attempt + 1 < retries: time.sleep(min(2**attempt, 8))
     raise RuntimeError(str(last_error))
 
+
 def download_video_page(url, root: Path, progress=None):
     if not validate_public_url(url): raise ValueError("رابط فيديو غير صالح")
     try: import yt_dlp
@@ -85,17 +101,41 @@ def download_video_page(url, root: Path, progress=None):
     folder = Path(root) / "Videos"; folder.mkdir(parents=True, exist_ok=True)
     options = {
         "outtmpl": str(folder / "%(title).180B [%(id)s].%(ext)s"),
-        "noplaylist": True, "continuedl": True, "retries": 3,
-        "fragment_retries": 3, "overwrites": False, "quiet": True,
+        # Prefer the highest-resolution video and best audio; fall back to a
+        # single combined stream on systems where a separate merge is unavailable.
+        "format": "bestvideo*+bestaudio/best",
+        "format_sort": ["res", "fps", "br"],
+        "format_sort_force": True,
+        "merge_output_format": "mkv",
+        "noplaylist": True, "continuedl": True, "retries": 5,
+        "fragment_retries": 10, "overwrites": False, "quiet": True,
         "no_warnings": True,
         "progress_hooks": [lambda data: progress(data) if progress else None],
     }
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)
-        path = Path(ydl.prepare_filename(info))
-        if not path.exists():
-            matches = list(folder.glob(f"*[{info.get('id','')}]*"))
-            path = matches[0] if matches else path
-        if not path.exists(): raise RuntimeError("yt-dlp لم ينتج ملفًا")
+
+        # The final filename may change after yt-dlp merges audio/video.
+        # Check yt-dlp's final paths first, then match the exact video ID.
+        candidates = []
+        for key in ("filepath", "_filename"):
+            value = info.get(key)
+            if value: candidates.append(Path(value))
+        for item in info.get("requested_downloads") or []:
+            value = item.get("filepath")
+            if value: candidates.append(Path(value))
+        candidates.append(Path(ydl.prepare_filename(info)))
+        video_id = str(info.get("id") or "")
+        if video_id:
+            candidates.extend(folder.glob(f"*{video_id}*"))
+
+        valid = []
+        for candidate in candidates:
+            if candidate.is_file() and candidate.suffix.lower() not in {".part", ".jpg", ".jpeg", ".png", ".webp", ".vtt", ".json"}:
+                if candidate not in valid:
+                    valid.append(candidate)
+        if not valid:
+            raise RuntimeError("yt-dlp لم ينتج ملف فيديو نهائيًا")
+        path = max(valid, key=lambda item: item.stat().st_size)
         digest, size = file_hash(path)
         return path, digest, size
