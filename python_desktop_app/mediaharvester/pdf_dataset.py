@@ -53,7 +53,7 @@ def extract_pdf_images(
                                     "filename": pdf_path.name,
                                     "page_number": page_index,
                                     "xref": xref,
-                                    "bbox_points": bbox,
+                                    "bbox_points": bbox,\n                                    "nearby_text": nearby_text,
                                 },
                                 "extraction_method": "embedded_raster",
                             },
