@@ -219,11 +219,15 @@ class MainWindow(QMainWindow):
             for j,value in enumerate(values): self.table.setItem(i,j,QTableWidgetItem(str(value)))
     def closeEvent(self,event):
         if self.worker: self.worker.stop()
-        if self.thread and self.thread.isRunning():
-            self.statusBar().showMessage("جارٍ إيقاف المهمة الحالية بأمان...")
-            if not self.thread.wait(3000):
-                QMessageBox.information(self,"المهمة تعمل","انتظر انتهاء الفحص أو التنزيل الحالي قبل إغلاق النافذة.")
-                event.ignore(); return
+        active_threads=[getattr(self,"thread",None),
+                        getattr(self,"pdf_extract_thread",None),
+                        getattr(self,"index_existing_thread",None)]
+        for active in active_threads:
+            if active and active.isRunning():
+                self.statusBar().showMessage("جارٍ إنهاء المهمة الحالية بأمان...")
+                if not active.wait(3000):
+                    QMessageBox.information(self,"المهمة تعمل","انتظر انتهاء الفحص أو استخراج الصور قبل إغلاق النافذة.")
+                    event.ignore(); return
         event.accept()
 
 def main():
