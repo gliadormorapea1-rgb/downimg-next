@@ -99,8 +99,10 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
         "page": "https://example.test/gallery",
     }
 
-    def fake_download(url, kind, root, progress=None, referer=None):
+    def fake_download(url, kind, root, progress=None, referer=None, max_bytes=None, video_quality="best"):
         assert referer == item["page"]
+        assert max_bytes == 512 * 1024 * 1024
+        assert video_quality == "best"
         downloaded.set()
         return root / "Images" / "original.jpg", "sha256", 123
 
@@ -142,3 +144,51 @@ def test_hls_and_dash_manifests_are_sent_to_video_downloader(monkeypatch, tmp_pa
     assert calls == [("https://cdn.example.test/master.m3u8?token=abc", tmp_path)]
     assert downloader.is_stream_manifest_url("https://cdn.example.test/stream.mpd")
     assert not downloader.is_stream_manifest_url("https://cdn.example.test/movie.mp4")
+
+ 
+def test_video_quality_option_selects_combined_stream_when_compatible(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+    from mediaharvester import downloader
+
+    captured = {}
+    class FakeYDL:
+        def __init__(self, options):
+            captured.update(options)
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def extract_info(self, url, download=True):
+            path = tmp_path / "Videos" / "sample.mp4"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"video")
+            return {"id": "sample", "filepath": str(path)}
+        def prepare_filename(self, info): return info["filepath"]
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYDL))
+    monkeypatch.setattr(downloader.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    downloader.download_video_page("https://example.test/video", tmp_path, video_quality="compatible")
+    assert captured["format"] == "best"
+
+
+def test_video_quality_best_uses_separate_streams_only_with_ffmpeg(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+    from mediaharvester import downloader
+
+    captured = {}
+    class FakeYDL:
+        def __init__(self, options): captured.update(options)
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def extract_info(self, url, download=True):
+            path = tmp_path / "Videos" / "sample.mkv"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"video")
+            return {"id": "sample", "filepath": str(path)}
+        def prepare_filename(self, info): return info["filepath"]
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYDL))
+    monkeypatch.setattr(downloader.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    downloader.download_video_page("https://example.test/video", tmp_path, video_quality="best")
+    assert captured["format"] == "bestvideo*+bestaudio/best"
+    assert captured["merge_output_format"] == "mkv"
