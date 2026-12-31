@@ -31,7 +31,7 @@ def file_hash(path):
     return digest.hexdigest(), size
 
 
-def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None):
+def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None, video_quality="best"):
     if kind not in FOLDERS: raise ValueError("Unsupported media type")
     if not validate_public_url(url): raise ValueError("رفض رابط تنزيل غير عام أو غير صالح")
 
@@ -43,7 +43,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                 done = int(data.get("downloaded_bytes") or 0)
                 total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                 progress(done, int(total))
-        return download_video_page(url, root, manifest_progress)
+        return download_video_page(url, root, manifest_progress, video_quality=video_quality)
 
     folder = Path(root) / FOLDERS[kind]; folder.mkdir(parents=True, exist_ok=True)
     last_error = None
@@ -99,7 +99,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
     raise RuntimeError(str(last_error))
 
 
-def download_video_page(url, root: Path, progress=None):
+def download_video_page(url, root: Path, progress=None, video_quality="best"):
     if not validate_public_url(url): raise ValueError("رابط فيديو غير صالح")
     try: import yt_dlp
     except ImportError as exc: raise RuntimeError("yt-dlp غير مثبت") from exc
@@ -109,7 +109,7 @@ def download_video_page(url, root: Path, progress=None):
         "outtmpl": str(folder / "%(title).180B [%(id)s].%(ext)s"),
         # Separate highest-quality video/audio streams need FFmpeg to merge.
         # Without it, choose the best combined stream to avoid a broken download.
-        "format": "bestvideo*+bestaudio/best" if has_ffmpeg else "best",
+        "format": ("bestvideo*+bestaudio/best" if has_ffmpeg else "best") if video_quality == "best" else "best",
         "format_sort": ["res", "fps", "br"],
         "format_sort_force": True,
         "noplaylist": True, "continuedl": True, "retries": 5,
