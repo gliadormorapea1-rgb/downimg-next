@@ -11,7 +11,6 @@ from database.db import ImageDatabase
 from utils.config import CrawlConfig
 from utils.security import safe_join, sanitize_filename_segment, validate_public_url
 
-MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 def format_metadata_txt(record: Dict, occurrences=None) -> str:
@@ -180,7 +179,7 @@ class ImageDownloader:
                     total = 0
                     async for chunk in resp.content.iter_chunked(65536):
                         total += len(chunk)
-                        if total > MAX_IMAGE_BYTES:
+                        if total > max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024))):
                             return None
                         chunks.append(chunk)
                     return b"".join(chunks)
