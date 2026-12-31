@@ -6,7 +6,7 @@ from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QTextEdit,QPushButton,
     QCheckBox,QListWidget,QLabel,QFileDialog,QMessageBox,QSpinBox,QGroupBox,QTableWidget,QTableWidgetItem,
     QTabWidget,QHeaderView,QProgressBar,QLineEdit)
-from .worker import CrawlWorker
+from .worker import CrawlWorker, PdfExtractWorker
 from .db import Store
 
 def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
@@ -75,6 +75,20 @@ class MainWindow(QMainWindow):
         self.pdf_table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeToContents); self.pdf_table.horizontalHeader().setSectionResizeMode(2,QHeaderView.Stretch)
         self.pdf_table.itemChanged.connect(self.update_pdf_selection_count); pv.addWidget(self.pdf_table)
         tabs.addTab(pdf_tab,"اختيار ملفات PDF")
+
+        # PDF image extraction for AI dataset
+        extract_tab=QWidget(); ev=QVBoxLayout(extract_tab)
+        ev.addWidget(QLabel("استخرج الصور المضمنة داخل ملفات PDF واحفظها في مجموعة بيانات AI منظمة."))
+        self.pdf_extract_list=QListWidget(); self.pdf_extract_list.setSelectionMode(QListWidget.ExtendedSelection)
+        ev.addWidget(self.pdf_extract_list)
+        extract_buttons=QHBoxLayout()
+        self.pdf_add_files=QPushButton("اختيار ملفات PDF"); self.pdf_add_files.clicked.connect(self.choose_pdfs_for_extraction)
+        self.pdf_clear_files=QPushButton("مسح القائمة"); self.pdf_clear_files.clicked.connect(self.pdf_extract_list.clear)
+        self.pdf_extract_start=QPushButton("استخراج الصور إلى AI Dataset"); self.pdf_extract_start.clicked.connect(self.start_pdf_extraction)
+        for b in (self.pdf_add_files,self.pdf_clear_files,self.pdf_extract_start): extract_buttons.addWidget(b)
+        ev.addLayout(extract_buttons)
+        ev.addWidget(QLabel("المخرجات: AI_Dataset/images + metadata + manifest.jsonl"))
+        tabs.addTab(extract_tab,"استخراج صور PDF لـ AI")
         library=QWidget(); lv=QVBoxLayout(library); self.table=QTableWidget(0,6)
         self.table.setHorizontalHeaderLabels(["النوع","الحالة","الاسم/الرابط","الحجم","المحاولات","الخطأ"])
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.Stretch); lv.addWidget(self.table); tabs.addTab(library,"سجل المكتبة")
@@ -135,6 +149,35 @@ class MainWindow(QMainWindow):
         selected=self.selected_pdf_items()
         if not selected: return
         self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected),True)
+    def choose_pdfs_for_extraction(self):
+        paths,_=QFileDialog.getOpenFileNames(self,"اختيار ملفات PDF","","PDF files (*.pdf)")
+        known={self.pdf_extract_list.item(i).text() for i in range(self.pdf_extract_list.count())}
+        for path in paths:
+            if path not in known: self.pdf_extract_list.addItem(path)
+
+    def start_pdf_extraction(self):
+        paths=[self.pdf_extract_list.item(i).text() for i in range(self.pdf_extract_list.count())]
+        if not paths:
+            QMessageBox.information(self,"اختيار ملفات","اختر ملف PDF واحدًا على الأقل.")
+            return
+        if getattr(self,"pdf_extract_thread",None) and self.pdf_extract_thread.isRunning():
+            return
+        self.pdf_extract_start.setEnabled(False)
+        self.pdf_extract_thread=QThread(self)
+        self.pdf_extract_worker=PdfExtractWorker(paths,self.output/"AI_Dataset")
+        self.pdf_extract_worker.moveToThread(self.pdf_extract_thread)
+        self.pdf_extract_thread.started.connect(self.pdf_extract_worker.run)
+        self.pdf_extract_worker.log.connect(self.log.addItem)
+        self.pdf_extract_worker.finished.connect(self.pdf_extract_thread.quit)
+        self.pdf_extract_worker.finished.connect(self.pdf_extract_worker.deleteLater)
+        self.pdf_extract_thread.finished.connect(self.pdf_extract_thread.deleteLater)
+        self.pdf_extract_thread.finished.connect(self.finish_pdf_extraction)
+        self.pdf_extract_thread.start()
+
+    def finish_pdf_extraction(self):
+        self.pdf_extract_start.setEnabled(True)
+        self.log.addItem("انتهت مهمة استخراج صور PDF.")
+
     def update_scan_progress(self,pages,found):
         self.statusBar().showMessage(f"صفحات مفحوصة: {pages} — ملفات مكتشفة: {found}")
     def update_download_progress(self,done,total,name):
