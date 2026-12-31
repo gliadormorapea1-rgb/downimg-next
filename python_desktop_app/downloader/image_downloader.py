@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 import aiohttp
-from PIL import Image
+from PIL import ExifTags, Image
 
 from database.db import ImageDatabase
 from utils.config import CrawlConfig
@@ -28,6 +28,8 @@ def format_metadata_txt(record: Dict, occurrences=None) -> str:
         f"Title attribute: {record.get('title_attr') or 'N/A'}",
         f"Extraction method: {record['extraction_method']}",
         f"Confidence level: {record['confidence_level']}",
+        f"Source license: {record.get('source_license') or 'Unknown / not verified'}",
+        f"License URL: {record.get('license_url') or 'N/A'}",
     ]
     if occurrences and len(occurrences) > 1:
         lines.append("")
@@ -47,6 +49,35 @@ def _inspect_image_bytes(data: bytes, url: str, content_type: str) -> Tuple[str,
         width, height = im.size
         fmt = (im.format or "jpg").lower()
         return ("jpg" if fmt == "jpeg" else fmt), width, height
+
+
+def _extract_embedded_metadata(data: bytes) -> Dict:
+    """Extract useful embedded metadata while excluding sensitive device/location identifiers."""
+    with Image.open(BytesIO(data)) as im:
+        exif_data = {}
+        sensitive_tags = {
+            "GPSInfo", "BodySerialNumber", "CameraSerialNumber",
+            "LensSerialNumber", "OwnerName",
+        }
+        for tag_id, value in im.getexif().items():
+            tag_name = ExifTags.TAGS.get(tag_id, str(tag_id))
+            if tag_name in sensitive_tags:
+                continue
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", errors="replace").strip("\x00")
+            elif not isinstance(value, (str, int, float, bool, list, tuple)):
+                value = str(value)
+            exif_data[tag_name] = value
+
+        metadata = {
+            "format": im.format or "",
+            "mode": im.mode,
+            "width": im.width,
+            "height": im.height,
+            "embedded_exif_found": bool(exif_data),
+            "iptc_extracted": False,
+        }
+        return {"exif": exif_data, "iptc": {}, "metadata": metadata}
 
 
 class ImageDownloader:
@@ -86,6 +117,7 @@ class ImageDownloader:
             return "filtered", {"reason": f"dimensions {width}x{height}"}
 
         img_hash = hashlib.sha256(data).hexdigest()
+        embedded = _extract_embedded_metadata(data)
         existing = self.db.find_by_hash(img_hash)
         if existing:
             self.db.add_occurrence(int(existing["id"]), candidate)
@@ -117,6 +149,10 @@ class ImageDownloader:
             "file_size": len(data),
             "image_format": fmt,
             "download_status": "downloaded",
+            **embedded,
+            "tags": candidate.get("tags", []),
+            "source_license": candidate.get("source_license", ""),
+            "license_url": candidate.get("license_url", ""),
         }
         txt_path.write_text(format_metadata_txt(record), encoding="utf-8")
         self.db.insert_image(record)
