@@ -24,11 +24,12 @@ This repository contains two desktop tools that share one Python environment, on
 - Expected-vs-downloaded image count report and persistent SQLite download history.
 - yt-dlp support for supported public video pages; no DRM, paywall or login bypass.
 
-## Quick start from source
+## Quick start on Windows
 1. Install Python 3.11 x64.
-2. Double-click run_windows.bat.
-3. Choose 1 for DownimgNext or 2 for MediaHarvester.
-4. On first launch, the script creates .venv, installs missing requirements and downloads Chromium only if its local cache is absent. Subsequent launches reuse the existing environment and browser.
+2. Double-click `install_windows.bat`. It builds and installs both apps for the current Windows user.
+3. If Inno Setup 6 is installed, the combined setup wizard opens. Otherwise the BAT copies the built folders to `%LOCALAPPDATA%\\Programs\\Downimg Suite` and creates Start Menu shortcuts.
+4. Open DownimgNext or MediaHarvester manually from the Start Menu. The installer does not launch either app.
+5. If you are only rebuilding, run `build_windows.bat`; to launch an already-built copy from the repository folder, use `run_windows.bat`.
 
 ## Build both Windows applications
 1. Install Python 3.11 x64.
