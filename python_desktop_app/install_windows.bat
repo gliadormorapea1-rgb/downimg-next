@@ -48,9 +48,9 @@ if exist "dist\installer\DownimgSuite-Setup.exe" (
   set "INSTALL_DIR=%LOCALAPPDATA%\Programs\Downimg Suite"
   if not exist "%LOCALAPPDATA%\Programs" mkdir "%LOCALAPPDATA%\Programs"
   if not exist "!INSTALL_DIR!" mkdir "!INSTALL_DIR!"
-  robocopy "dist\DownimgNext" "%INSTALL_DIR%\DownimgNext" /E /COPY:DAT /R:2 /W:1
+  robocopy "dist\DownimgNext" "!INSTALL_DIR!\DownimgNext" /E /COPY:DAT /R:2 /W:1
   if errorlevel 8 goto :copy_error
-  robocopy "dist\MediaHarvester" "%INSTALL_DIR%\MediaHarvester" /E /COPY:DAT /R:2 /W:1
+  robocopy "dist\MediaHarvester" "!INSTALL_DIR!\MediaHarvester" /E /COPY:DAT /R:2 /W:1
   if errorlevel 8 goto :copy_error
   set "START_MENU=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Downimg Suite"
   if not exist "!START_MENU!" mkdir "!START_MENU!"
