@@ -143,7 +143,13 @@ def _browser_extract(page,url,scroll_steps):
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
 def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None):
-    if not validate_public_url(start_url): raise ValueError("الرابط غير صالح أو يشير إلى عنوان محلي/خاص.")
+    if not validate_public_url(start_url):
+        host=urlparse(start_url).hostname or "(unknown)"
+        try:
+            socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise ValueError(f"تعذر حل اسم النطاق عبر DNS: {host} — {exc}") from exc
+        raise ValueError("الرابط غير صالح أو يشير إلى عنوان محلي/خاص.")
     session=requests.Session(); session.headers.update({"User-Agent":UA})
     root=urlparse(start_url); queue=deque([(start_url,0)]); visited=set(); found={}
     robots=RobotFileParser()
