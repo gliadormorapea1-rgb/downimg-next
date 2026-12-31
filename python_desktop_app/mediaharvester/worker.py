@@ -73,6 +73,8 @@ class CrawlWorker(QObject):
                             download_queue.task_done()
                             break
                         try:
+                            if self.stop_requested:
+                                continue
                             self.store.add_many([item])
                             job=self.store.next_job([item["url"]])
                             if job: self._download_one(job)
@@ -82,7 +84,7 @@ class CrawlWorker(QObject):
                 consumer.start()
                 def on_discovered(item):
                     discovered.setdefault(item["url"],item)
-                    if item["kind"]!="pdf":
+                    if item["kind"]!="pdf" and not self.stop_requested:
                         download_queue.put(item)
                         self.log.emit(f"اكتشاف {item['kind']} — بدأ إدراجه للتنزيل: {item['url']}")
                 try:
