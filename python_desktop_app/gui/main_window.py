@@ -166,6 +166,7 @@ class MainWindow(QMainWindow):
         self.spin_min_h = QSpinBox(); self.spin_min_h.setRange(0, 4000); self.spin_min_h.setValue(120)
         self.spin_max_image_mb = QSpinBox(); self.spin_max_image_mb.setRange(1, 20480); self.spin_max_image_mb.setValue(512); self.spin_max_image_mb.setSuffix(" MB")
         self.chk_robots = QCheckBox("Respect robots.txt"); self.chk_robots.setChecked(True)
+        self.chk_adult_block = QCheckBox("Block adult-content websites (always enabled)"); self.chk_adult_block.setChecked(True); self.chk_adult_block.setEnabled(False)
         self.chk_playwright = QCheckBox("Enable Playwright JS rendering"); self.chk_playwright.setChecked(False)
         self.chk_icons = QCheckBox("Include icons and logos"); self.chk_icons.setChecked(False)
         sg.addWidget(QLabel("Max crawl depth:"), 0, 0); sg.addWidget(self.spin_depth, 0, 1)
@@ -177,7 +178,8 @@ class MainWindow(QMainWindow):
         sg.addWidget(self.chk_robots, 6, 0, 1, 2)
         sg.addWidget(self.chk_playwright, 7, 0, 1, 2)
         sg.addWidget(self.chk_icons, 8, 0, 1, 2)
-        sg.setRowStretch(9, 1)
+        sg.addWidget(self.chk_adult_block, 9, 0, 1, 2)
+        sg.setRowStretch(10, 1)
         self.tabs.addTab(settings_tab, "Crawler Settings")
 
         self._refresh_table()
