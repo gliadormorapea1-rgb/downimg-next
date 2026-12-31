@@ -22,6 +22,16 @@ COLUMNS = [
     ("format", "Format", 10),
     ("extraction_method", "Extraction Method", 24),
     ("confidence", "Confidence", 14),
+    ("source_license", "Source License", 20),
+    ("license_url", "License URL", 42),
+    ("exif_json", "EXIF Metadata (JSON)", 36),
+    ("iptc_json", "IPTC Metadata (JSON)", 36),
+    ("metadata_json", "Additional Metadata (JSON)", 36),
+    ("tags_json", "Tags (JSON)", 28),
+    ("visual_hash", "Visual Hash", 22),
+    ("download_error", "Download Error", 36),
+    ("retry_count", "Retry Count", 12),
+    ("last_attempt_at", "Last Attempt At", 24),
 ]
 
 
