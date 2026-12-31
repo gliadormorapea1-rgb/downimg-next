@@ -1,7 +1,8 @@
 from pathlib import Path
 from threading import Event
 from mediaharvester.db import Store
-from mediaharvester.scanner import classify_url, is_video_page, _extract
+from mediaharvester.scanner import classify_url, is_video_page, is_stream_url, classify_content_type, _extract
+from mediaharvester.downloader import _validate_download_payload
 from mediaharvester.gui import parse_input_urls
 from mediaharvester import worker as worker_module
 from mediaharvester.worker import CrawlWorker
@@ -118,3 +119,42 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
     worker.run()
     assert downloaded.is_set()
     assert worker.store.counts().get("done") == 1
+
+
+def test_mime_classifies_extensionless_pdf_image_and_stream():
+    assert classify_content_type("application/pdf") == "pdf"
+    assert classify_content_type("image/jpeg; charset=binary") == "image"
+    assert classify_content_type("application/vnd.apple.mpegurl") == "video"
+    assert is_stream_url("https://cdn.example.test/live/master.m3u8?token=x")
+    assert is_stream_url("https://cdn.example.test/live/manifest.mpd")
+
+
+def test_store_requeues_failed_asset_but_preserves_completed_asset(tmp_path: Path):
+    store = Store(tmp_path / "queue.sqlite3")
+    failed = {"url":"https://example.test/a.jpg","kind":"image"}
+    done = {"url":"https://example.test/b.jpg","kind":"image"}
+    store.add_many([failed, done])
+    job = store.next_job([failed["url"]])
+    store.fail(job["id"], "temporary error")
+    job = store.next_job([done["url"]])
+    store.finish(job["id"], tmp_path / "b.jpg", "hash", 1)
+    store.add_many([failed, done])
+    statuses = store.statuses_for_urls([failed["url"], done["url"]])
+    assert statuses[failed["url"]]["status"] == "queued"
+    assert statuses[done["url"]]["status"] == "done"
+
+
+def test_payload_validation_rejects_html_disguised_as_pdf():
+    import pytest
+    with pytest.raises(ValueError, match="HTML|PDF"):
+        _validate_download_payload("pdf", b"<!doctype html><html>login</html>", "application/pdf", "https://example.test/a.pdf")
+
+
+def test_payload_validation_accepts_pdf_signature():
+    _validate_download_payload("pdf", b"%PDF-1.7\nsample", "application/pdf", "https://example.test/a.pdf")
+
+
+def test_payload_validation_rejects_html_disguised_as_image():
+    import pytest
+    with pytest.raises(ValueError, match="HTML|صورة"):
+        _validate_download_payload("image", b"<html>blocked</html>", "image/jpeg", "https://example.test/a.jpg")

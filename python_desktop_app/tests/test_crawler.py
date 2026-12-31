@@ -284,3 +284,15 @@ def test_visual_hash_distance_is_hamming_distance(tmp_path: Path):
     assert db.visual_hash_distance("0000000000000000", "00000000000000ff") == 8
     db.close()
 
+
+
+def test_explicit_original_image_url_beats_thumbnail_srcset():
+    html = """
+    <html><body>
+      <img src="/thumb/photo-320.jpg"
+           srcset="/thumb/photo-320.jpg 320w, /large/photo-1600.jpg 1600w"
+           data-original="/original/photo-full.jpg">
+    </body></html>
+    """
+    _, candidates, _ = extract_images_and_links(html, "https://example.org/gallery")
+    assert candidates[0]["image_url"] == "https://example.org/original/photo-full.jpg"

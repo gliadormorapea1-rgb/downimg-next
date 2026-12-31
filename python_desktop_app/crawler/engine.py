@@ -315,6 +315,9 @@ class WebsiteCrawler:
                     wait_until="domcontentloaded",
                     timeout=self.config.request_timeout_seconds * 1000,
                 )
+                if not validate_public_url(page.url)[0] or not is_same_site(page.url, url):
+                    self._emit_log("warning", f"Skipped redirect outside the requested public site: {page.url}")
+                    return ""
                 try:
                     # Trigger lazy-loaded images and bounded infinite-scroll feeds.
                     previous_height = 0
@@ -346,6 +349,9 @@ class WebsiteCrawler:
         try:
             timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
             async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
+                if not validate_public_url(str(resp.url))[0] or not is_same_site(str(resp.url), url):
+                    self._emit_log("warning", f"Skipped redirect outside the requested public site: {resp.url}")
+                    return ""
                 ctype = resp.headers.get("Content-Type", "").lower()
                 if resp.status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
                     return await resp.text(errors="replace")

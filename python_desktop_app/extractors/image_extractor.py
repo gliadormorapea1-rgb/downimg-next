@@ -50,38 +50,36 @@ def pick_best_srcset(srcset: Optional[str], base_url: str) -> Optional[str]:
 
 
 def _resolve_img_url(tag: Tag, page_url: str) -> Optional[str]:
-    """Choose the largest declared responsive source, not the first <picture> source."""
-    candidates: List[Tuple[float, int, str]] = []
-    picture = tag.find_parent("picture")
+    """Prefer explicit original URLs, otherwise choose the largest responsive source."""
+    original_attrs = (
+        "data-original", "data-original-src", "data-hi-res-src",
+        "data-full-src", "data-zoom-image", "data-large_image",
+    )
+    for attr in original_attrs:
+        value=str(tag.get(attr,"")).strip()
+        if value and not value.startswith(("data:","blob:")):
+            resolved=urljoin(page_url,value)
+            if urlparse(resolved).scheme in ("http","https"):
+                return resolved
+
+    candidates: List[Tuple[float, str]] = []
+    picture=tag.find_parent("picture")
     if picture:
         for source in picture.find_all("source"):
-            for attr in ("srcset", "data-srcset"):
-                candidates.extend(
-                    (score, 4, url) for score, url in
-                    _srcset_candidates(source.get(attr), page_url)
-                )
+            for attr in ("srcset","data-srcset"):
+                candidates.extend(_srcset_candidates(source.get(attr),page_url))
+    for attr in ("data-srcset","data-lazy-srcset","srcset"):
+        candidates.extend(_srcset_candidates(tag.get(attr),page_url))
+    if candidates:
+        return max(candidates,key=lambda item:item[0])[1]
 
-    for attr in ("data-srcset", "data-lazy-srcset", "srcset"):
-        candidates.extend(
-            (score, 4, url) for score, url in
-            _srcset_candidates(tag.get(attr), page_url)
-        )
-
-    # Prefer explicit full/original/zoom attributes over a plain thumbnail src
-    # when no srcset size descriptor is available.
-    for priority, attr in enumerate(FULL_IMAGE_ATTRS):
-        value = str(tag.get(attr, "")).strip()
-        if value and not value.startswith(("data:", "blob:")):
-            candidates.append((0.0, 3 if priority < 5 else 1, urljoin(page_url, value)))
-
-    valid = [
-        item for item in candidates
-        if urlparse(item[2]).scheme in ("http", "https")
-    ]
-    if not valid:
-        return None
-    return max(valid, key=lambda item: (item[0], item[1]))[2]
-
+    for attr in ("data-lazy-src","data-src","src"):
+        value=str(tag.get(attr,"")).strip()
+        if value and not value.startswith(("data:","blob:")):
+            resolved=urljoin(page_url,value)
+            if urlparse(resolved).scheme in ("http","https"):
+                return resolved
+    return None
 
 def _is_icon_or_logo(tag: Tag, url: str) -> bool:
     for dim_attr in ("width", "height"):

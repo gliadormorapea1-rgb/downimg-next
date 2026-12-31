@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 from queue import Queue
 from threading import Thread
 from PySide6.QtCore import QObject, Signal
-from .scanner import scan_site, is_video_page
+from .scanner import scan_site, is_video_page, is_stream_url
 from .db import Store
 from .downloader import download_file, download_video_page
 from utils.ai_dataset import register_image
@@ -25,7 +25,7 @@ class CrawlWorker(QObject):
     def _download_one(self,job):
         name=job["url"].rsplit("/",1)[-1] or job["url"]
         try:
-            if job["kind"]=="video" and is_video_page(job["url"]):
+            if job["kind"]=="video" and (is_video_page(job["url"]) or is_stream_url(job["url"])):
                 def hook(data):
                     if data.get("status")=="downloading":
                         done=int(data.get("downloaded_bytes") or 0)
@@ -77,7 +77,9 @@ class CrawlWorker(QObject):
                                 continue
                             self.store.add_many([item])
                             job=self.store.next_job([item["url"]])
-                            if job: self._download_one(job)
+                            while job and not self.stop_requested:
+                                self._download_one(job)
+                                job=self.store.next_job([item["url"]])
                         finally:
                             download_queue.task_done()
                 consumer=Thread(target=consume_downloads,name="MediaHarvesterDownloader",daemon=True)
@@ -109,14 +111,22 @@ class CrawlWorker(QObject):
                     consumer.join()
                 pdfs=[x for x in discovered.values() if x["kind"]=="pdf"]
                 self.pdf_candidates.emit(pdfs)
-                expected={u:v for u,v in discovered.items() if v["kind"]=="image"}
-                self.log.emit(f"الحصر: {len(expected)} صورة، و{len(pdfs)} ملف PDF للمراجعة، و{len(discovered)} ملفًا إجمالًا.")
-                statuses=self.store.statuses_for_urls(discovered.keys())
-                image_rows=[statuses[u]["status"] for u in expected if u in statuses]
-                done=image_rows.count("done"); failed=image_rows.count("failed")
-                pending=sum(s in ("queued","retry","downloading") for s in image_rows)
-                self.log.emit(f"مراجعة الصور: {done}/{len(expected)} مكتملة؛ فشل {failed}؛ متبقي {pending}.")
-                self.log.emit("اكتمل تنزيل كل الصور المكتشفة." if done==len(expected) and not failed and not pending else "التنزيل غير مكتمل؛ راجع سجل المكتبة أو أعد المحاولة.")
+                expected={u:v for u,v in discovered.items() if v["kind"]!="pdf"}
+                self.log.emit(f"الحصر: {sum(1 for x in discovered.values() if x['kind']=='image')} صورة، و{sum(1 for x in discovered.values() if x['kind']=='video')} فيديو، و{len(pdfs)} ملف PDF للمراجعة.")
+                statuses=self.store.statuses_for_urls(expected.keys())
+                for kind in ("image","video"):
+                    urls=[u for u,v in expected.items() if v["kind"]==kind]
+                    rows=[statuses[u]["status"] for u in urls if u in statuses]
+                    done=rows.count("done"); failed=rows.count("failed")
+                    pending=sum(s in ("queued","retry","downloading") for s in rows)
+                    label="الصور" if kind=="image" else "الفيديوهات"
+                    self.log.emit(f"مراجعة {label}: {done}/{len(urls)} مكتمل؛ فشل نهائي {failed}؛ متبقي {pending}.")
+                all_rows=[statuses[u]["status"] for u in expected if u in statuses]
+                all_done=len(all_rows)==len(expected) and all(s=="done" for s in all_rows)
+                if self.stop_requested:
+                    self.log.emit("تم إيقاف المهمة بناءً على طلبك؛ العناصر التي لم يبدأ تنزيلها تُركت دون تنزيل.")
+                else:
+                    self.log.emit("اكتمل تنزيل كل الصور والفيديوهات المكتشفة." if all_done else "التنزيل غير مكتمل؛ راجع حالات العناصر الفاشلة أو أعد المحاولة.")
             self.log.emit("حالة قاعدة البيانات: "+str(self.store.counts()))
         except Exception as exc:
             self.log.emit(f"خطأ عام: {type(exc).__name__}: {exc}")

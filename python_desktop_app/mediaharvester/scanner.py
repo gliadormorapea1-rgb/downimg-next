@@ -15,6 +15,17 @@ def is_video_page(url):
     host = (urlparse(url).hostname or "").lower()
     return any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS)
 
+def is_stream_url(url):
+    return urlparse(url).path.lower().endswith((".m3u8",".mpd"))
+
+def classify_content_type(content_type):
+    value=(content_type or "").split(";",1)[0].strip().lower()
+    if value=="application/pdf": return "pdf"
+    if value.startswith("image/"): return "image"
+    if value.startswith("video/") or value in ("application/vnd.apple.mpegurl","application/x-mpegurl","application/dash+xml"):
+        return "video"
+    return None
+
 def classify_url(url):
     path = urlparse(url).path.lower()
     suffix = next((e for e in IMAGE_EXTS | VIDEO_EXTS | {".pdf"} if path.endswith(e)), "")
@@ -184,13 +195,17 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 add_found(url,"video",url)
             try:
                 response=session.get(url,timeout=25); response.raise_for_status()
+                if not validate_public_url(str(response.url)):
+                    continue
+                if urlparse(response.url).netloc.lower()!=root.netloc.lower():
+                    continue
             except requests.RequestException: continue
-            direct=classify_url(response.url)
+            ctype=response.headers.get("Content-Type","").lower()
+            direct=classify_url(response.url) or classify_content_type(ctype)
             if direct:
                 if direct in selected: add_found(response.url,direct,url)
                 continue
-            ctype=response.headers.get("Content-Type","").lower()
-            if "html" not in ctype and not response.text.lstrip().startswith("<"): continue
+            if "html" not in ctype and "xhtml" not in ctype and not response.text.lstrip().startswith("<"): continue
             media,links=_extract(response.text,response.url)
             if page:
                 try:
