@@ -1,7 +1,7 @@
 from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse, unquote
-import hashlib, mimetypes, os, re, time
+import hashlib, mimetypes, os, re, time, shutil
 from io import BytesIO
 import requests
 from .scanner import UA, validate_public_url
@@ -133,8 +133,8 @@ def download_video_page(url, root: Path, progress=None):
         "noplaylist": True, "continuedl": True, "retries": 5,
         "fragment_retries": 5, "overwrites": False, "quiet": True,
         "no_warnings": True,
-        "format": "bestvideo*+bestaudio/best",
-        "merge_output_format": "mkv",
+        "format": "bestvideo*+bestaudio/best" if shutil.which("ffmpeg") else "best",
+        "merge_output_format": "mkv" if shutil.which("ffmpeg") else None,
         "progress_hooks": [lambda data: progress(data) if progress else None],
     }
     with yt_dlp.YoutubeDL(options) as ydl:
