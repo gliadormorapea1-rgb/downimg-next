@@ -70,7 +70,9 @@ def _extract_embedded_metadata(data: bytes) -> Dict:
                 continue
             if isinstance(value, bytes):
                 value = value.decode("utf-8", errors="replace").strip("\x00")
-            elif not isinstance(value, (str, int, float, bool, list, tuple)):
+            elif isinstance(value, (list, tuple)):
+                value = [item if isinstance(item, (str, int, float, bool)) else str(item) for item in value]
+            elif not isinstance(value, (str, int, float, bool)):
                 value = str(value)
             exif_data[tag_name] = value
 
