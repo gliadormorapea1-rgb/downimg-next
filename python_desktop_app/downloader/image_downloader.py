@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urljoin
 from typing import Dict, Optional, Tuple
 import aiohttp
 from PIL import ExifTags, Image
@@ -11,6 +12,7 @@ from database.db import ImageDatabase
 from utils.config import CrawlConfig
 from utils.security import safe_join, sanitize_filename_segment, validate_public_url
 from utils.ai_dataset import register_image
+from utils.site_policy import is_blocked_site
 
 
 
@@ -115,6 +117,8 @@ class ImageDownloader:
         self, session: aiohttp.ClientSession, candidate: Dict
     ) -> Tuple[str, Optional[Dict]]:
         url = candidate["image_url"]
+        if is_blocked_site(url):
+            return "filtered", {"reason": "adult-content site blocked"}
         if candidate.get("is_icon_or_logo") and not self.config.include_icons_and_logos:
             return "filtered", {"reason": "icon/logo"}
 
@@ -196,21 +200,35 @@ class ImageDownloader:
         timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
         for attempt in range(3):
             try:
-                async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
-                    if resp.status != 200:
-                        await asyncio.sleep(0.4 * (2 ** attempt))
-                        continue
-                    ok, _ = validate_public_url(str(resp.url))
-                    if not ok:
+                current_url = url
+                for _ in range(6):
+                    if is_blocked_site(current_url):
                         return None
-                    chunks = []
-                    total = 0
-                    async for chunk in resp.content.iter_chunked(65536):
-                        total += len(chunk)
-                        if total > max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024))):
+                    async with session.get(current_url, timeout=timeout, allow_redirects=False) as resp:
+                        if resp.status in (301, 302, 303, 307, 308):
+                            location = resp.headers.get("Location")
+                            if not location:
+                                return None
+                            current_url = urljoin(current_url, location)
+                            if is_blocked_site(current_url):
+                                return None
+                            continue
+                        if resp.status != 200:
+                            await asyncio.sleep(0.4 * (2 ** attempt))
+                            break
+                        if is_blocked_site(str(resp.url)):
                             return None
-                        chunks.append(chunk)
-                    return b"".join(chunks)
+                        ok, _ = validate_public_url(str(resp.url))
+                        if not ok:
+                            return None
+                        chunks = []
+                        total = 0
+                        async for chunk in resp.content.iter_chunked(65536):
+                            total += len(chunk)
+                            if total > max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024))):
+                                return None
+                            chunks.append(chunk)
+                        return b"".join(chunks)
             except Exception:
                 await asyncio.sleep(0.4 * (2 ** attempt))
         return None
