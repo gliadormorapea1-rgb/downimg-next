@@ -1,9 +1,10 @@
 from __future__ import annotations
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, urljoin
 import hashlib, mimetypes, os, re, time, shutil
 import requests
 from .scanner import UA, validate_public_url
+from utils.site_policy import is_blocked_site
 
 FOLDERS = {"image":"Images","pdf":"PDFs","video":"Videos"}
 STREAM_MANIFEST_EXTS = {".m3u8", ".mpd"}
@@ -31,8 +32,27 @@ def file_hash(path):
     return digest.hexdigest(), size
 
 
+def _safe_get(url, *, timeout, headers, stream=True):
+    current = url
+    for _ in range(6):
+        if is_blocked_site(current):
+            raise ValueError("تم حظر التحويل إلى موقع مصنف ضمن المواقع الإباحية.")
+        response = requests.get(current, stream=stream, timeout=timeout, headers=headers, allow_redirects=False)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = response.headers.get("Location")
+        response.close()
+        if not location:
+            raise ValueError("تحويل HTTP بلا وجهة صالحة")
+        current = urljoin(current, location)
+        if is_blocked_site(current):
+            raise ValueError("تم منع التحويل إلى موقع مصنف ضمن المواقع الإباحية.")
+    raise ValueError("تجاوز الرابط عدد التحويلات المسموح به")
+
+
 def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None, video_quality="best"):
     if kind not in FOLDERS: raise ValueError("Unsupported media type")
+    if is_blocked_site(url): raise ValueError("تم حظر التنزيل من موقع مصنف ضمن المواقع الإباحية.")
     if not validate_public_url(url): raise ValueError("رفض رابط تنزيل غير عام أو غير صالح")
 
     # An HLS/DASH URL is a playlist/manifest, not the actual video file.
@@ -56,7 +76,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
             if referer:
                 headers["Referer"] = referer
             if offset: headers["Range"] = f"bytes={offset}-"
-            with requests.get(url, stream=True, timeout=(15, timeout), headers=headers) as response:
+            with _safe_get(url, stream=True, timeout=(15, timeout), headers=headers) as response:
                 if not validate_public_url(str(response.url)):
                     raise ValueError("تم رفض تحويل التنزيل إلى عنوان غير عام")
                 if offset and response.status_code == 206:
@@ -100,6 +120,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
 
 
 def download_video_page(url, root: Path, progress=None, video_quality="best"):
+    if is_blocked_site(url): raise ValueError("تم حظر تنزيل الفيديو من موقع مصنف ضمن المواقع الإباحية.")
     if not validate_public_url(url): raise ValueError("رابط فيديو غير صالح")
     try: import yt_dlp
     except ImportError as exc: raise RuntimeError("yt-dlp غير مثبت") from exc
