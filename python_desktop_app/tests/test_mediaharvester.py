@@ -165,6 +165,7 @@ def test_video_quality_option_selects_combined_stream_when_compatible(monkeypatc
         def prepare_filename(self, info): return info["filepath"]
 
     monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYDL))
+    monkeypatch.setattr(downloader, "validate_public_url", lambda url: True)
     monkeypatch.setattr(downloader.shutil, "which", lambda name: "/usr/bin/ffmpeg")
     downloader.download_video_page("https://example.test/video", tmp_path, video_quality="compatible")
     assert captured["format"] == "best"
