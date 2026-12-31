@@ -33,7 +33,7 @@ This repository contains two desktop tools that share one Python environment, on
 ## Build both Windows applications
 1. Install Python 3.11 x64.
 2. Optional: install Inno Setup 6 to create a combined setup EXE.
-3. Run build_windows.bat (or compatibility alias build_exe.bat). Existing packages and Chromium are reused. PyInstaller work caches are retained; the broad `--collect-all PySide6` scan and forced `--clean` rebuild are removed.
+3. Run build_windows.bat (or compatibility alias build_exe.bat). Close both apps first; the builder checks and refuses to remove files belonging to a running app. Existing packages and Chromium are reused. PyInstaller work caches are retained.
 4. Outputs:
    - dist\\DownimgNext\\DownimgNext.exe
    - dist\\MediaHarvester\\MediaHarvester.exe
@@ -73,3 +73,4 @@ pytest -q tests
 - Windows EXEs and installer must be built on Windows; they cannot be validated in this Linux environment.
 - Dynamic discovery is bounded by configured page/depth/scroll limits. Login-only, DRM-protected, blocked or interaction-only content may not be accessible.
 - Respect site terms, copyright, robots.txt and applicable download permissions.
+\n\n## Manual-by-default behavior\n\n- Installing the suite only copies files and creates shortcuts; neither application is started.\n- No Windows startup entry, scheduled task, Windows service, or background agent is registered.\n- No website crawl, media download, PDF extraction, old-library indexing, or dataset generation starts during installation or app launch.\n- MediaHarvester starts with Images, PDFs, Videos, Sitemap discovery, and JavaScript rendering all unchecked. Select each desired action explicitly.\n- DownimgNext starts with JavaScript rendering disabled. Respect robots.txt remains enabled as a protective default.\n- The installer requests no administrator elevation and installs per-user by default.\n
