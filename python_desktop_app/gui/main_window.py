@@ -190,20 +190,24 @@ class MainWindow(QMainWindow):
             include_icons_and_logos=self.chk_icons.isChecked(),
         )
 
-    def _start_crawl(self) -> None:
-        cfg = self._build_config()
-        if not cfg.start_url:
-            self.log_box.appendPlainText("[ERROR] Please enter a website URL before clicking Start.")
-            return
+    def _launch_worker(self, cfg: CrawlConfig, resume_saved: bool) -> None:
         self.db = ImageDatabase(Path(cfg.output_dir) / "Database" / "images.db")
         self.start_btn.setEnabled(False)
-        self.log_box.appendPlainText(f"[INFO] Starting crawl: {cfg.start_url}")
-        self.worker = CrawlWorker(cfg, resume_saved=False)
+        action = "Resuming saved crawl" if resume_saved else "Starting new crawl"
+        self.log_box.appendPlainText(f"[INFO] {action}: {cfg.start_url}")
+        self.worker = CrawlWorker(cfg, resume_saved=resume_saved)
         self.worker.log_signal.connect(self._append_log)
         self.worker.progress_signal.connect(self._update_stats)
         self.worker.image_signal.connect(self._add_gallery_card)
         self.worker.finished_signal.connect(self._on_crawl_finished)
         self.worker.start()
+
+    def _start_crawl(self) -> None:
+        cfg = self._build_config()
+        if not cfg.start_url:
+            self.log_box.appendPlainText("[ERROR] Please enter a website URL before clicking Start.")
+            return
+        self._launch_worker(cfg, resume_saved=False)
 
     def _on_crawl_finished(self) -> None:
         self.start_btn.setEnabled(True)
@@ -214,8 +218,14 @@ class MainWindow(QMainWindow):
             self.worker.crawler.pause()
 
     def _resume_crawl(self) -> None:
-        if self.worker:
+        if self.worker and self.worker.isRunning():
             self.worker.crawler.resume()
+            return
+        cfg = self._build_config()
+        if not cfg.start_url:
+            self.log_box.appendPlainText("[ERROR] Enter the same starting URL, then choose Resume to continue a saved crawl.")
+            return
+        self._launch_worker(cfg, resume_saved=True)
 
     def _stop_crawl(self) -> None:
         if self.worker:
