@@ -1,12 +1,36 @@
 from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse, unquote
+import re
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QTextEdit,QPushButton,
     QCheckBox,QListWidget,QLabel,QFileDialog,QMessageBox,QSpinBox,QGroupBox,QTableWidget,QTableWidgetItem,
     QTabWidget,QHeaderView,QProgressBar,QLineEdit)
 from .worker import CrawlWorker
 from .db import Store
+
+def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
+    """Accept raw URLs and Markdown links pasted from browsers or ChatGPT."""
+    urls = []
+    invalid = []
+    for line in text.splitlines():
+        value = line.strip().rstrip(",;")
+        if not value:
+            continue
+        markdown_links = re.findall(r"\]\((https?://[^)\s]+)", value)
+        candidates = markdown_links or re.findall(r"https?://[^\s<>\"']+", value)
+        if not candidates:
+            invalid.append(value)
+            continue
+        for candidate in candidates:
+            candidate = candidate.rstrip(".,;:!؟")
+            parsed = urlparse(candidate)
+            if parsed.scheme in ("http", "https") and parsed.netloc:
+                urls.append(candidate)
+            else:
+                invalid.append(candidate)
+    return list(dict.fromkeys(urls)), invalid
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -59,11 +83,11 @@ class MainWindow(QMainWindow):
         path=QFileDialog.getExistingDirectory(self,"مجلد الحفظ",str(self.output))
         if path: self.output=Path(path); self.folder.setText(path); self.refresh_library()
     def start_job(self):
-        urls=[x.strip().rstrip(",;") for x in self.urls.toPlainText().splitlines() if x.strip()]
+        urls, invalid = parse_input_urls(self.urls.toPlainText())
         kinds={k for box,k in ((self.images,"image"),(self.pdfs,"pdf"),(self.videos,"video")) if box.isChecked()}
-        invalid=[u for u in urls if not u.startswith(("http://","https://"))]
         if not urls or invalid or not kinds:
-            QMessageBox.warning(self,"تنبيه",("روابط غير صحيحة: "+", ".join(invalid[:3])) if invalid else "أدخل رابطًا واحدًا على الأقل واختر نوع ملفات."); return
+            details = ("روابط غير صحيحة: "+", ".join(invalid[:3])) if invalid else "أدخل رابطًا واحدًا على الأقل واختر نوع ملفات."
+            QMessageBox.warning(self,"تنبيه",details); return
         self.pdf_candidates=[]; self.pdf_table.setRowCount(0); self.pdf_search.clear(); self.pdf_download.setEnabled(False)
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
             self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value()),False)
