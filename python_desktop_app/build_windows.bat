@@ -1,40 +1,65 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
+title DownimgNext + MediaHarvester Builder
 
+echo ============================================================
+echo   DOWNIMG SUITE - BUILD BOTH DESKTOP APPLICATIONS
+echo ============================================================
 where py >nul 2>nul
-if errorlevel 1 (
-  echo Python launcher "py" was not found. Install Python 3.11+ first.
-  exit /b 1
-)
+if errorlevel 1 (echo [ERROR] Install Python 3.11 x64 and enable the Python Launcher.& exit /b 1)
+if not exist ".venv\Scripts\python.exe" py -3.11 -m venv .venv
+if errorlevel 1 goto :error
+set "PY=%CD%\.venv\Scripts\python.exe"
 
-py -3 -m venv .venv
-if errorlevel 1 exit /b 1
-call .venv\Scripts\activate.bat
-if errorlevel 1 exit /b 1
+echo [1/7] Updating pip...
+"%PY%" -m pip install --upgrade pip
+if errorlevel 1 goto :error
 
-python -m pip install --upgrade pip
-if errorlevel 1 exit /b 1
-python -m pip install -r requirements.txt
-if errorlevel 1 exit /b 1
+echo [2/7] Installing combined requirements...
+"%PY%" -m pip install -r requirements.txt
+if errorlevel 1 goto :error
 
-rem Keep Playwright Chromium beside the packaged runtime so the app can render JS pages.
-set PLAYWRIGHT_BROWSERS_PATH=0
-python -m playwright install chromium
-if errorlevel 1 (
-  echo Chromium installation failed. The app can still use HTTP mode if JS rendering is disabled.
-  exit /b 1
-)
+echo [3/7] Installing Playwright Chromium...
+set "PLAYWRIGHT_BROWSERS_PATH=%CD%\playwright-browsers"
+"%PY%" -m playwright install chromium
+if errorlevel 1 goto :error
 
-python -m PyInstaller --noconfirm --clean --windowed --onedir ^
-  --name DownimgNext ^
-  --collect-all PySide6 ^
-  --collect-all playwright ^
-  --collect-all PIL ^
-  main.py
-if errorlevel 1 exit /b 1
+echo [4/7] Building DownimgNext...
+if exist "dist\DownimgNext" rmdir /s /q "dist\DownimgNext"
+"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name DownimgNext --distpath dist --workpath build\DownimgNext --collect-all PySide6 --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all certifi main.py
+if errorlevel 1 goto :error
 
+echo [5/7] Building MediaHarvester...
+if exist "dist\MediaHarvester" rmdir /s /q "dist\MediaHarvester"
+"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name MediaHarvester --distpath dist --workpath build\MediaHarvester --collect-all PySide6 --collect-all playwright --collect-all yt_dlp --collect-all requests --collect-all certifi mediaharvester_main.py
+if errorlevel 1 goto :error
+
+echo [6/7] Bundling Chromium with both applications...
+if exist "dist\DownimgNext\playwright-browsers" rmdir /s /q "dist\DownimgNext\playwright-browsers"
+if exist "dist\MediaHarvester\playwright-browsers" rmdir /s /q "dist\MediaHarvester\playwright-browsers"
+xcopy "%PLAYWRIGHT_BROWSERS_PATH%" "dist\DownimgNext\playwright-browsers\" /E /I /H /Y >nul
+if errorlevel 1 goto :error
+xcopy "%PLAYWRIGHT_BROWSERS_PATH%" "dist\MediaHarvester\playwright-browsers\" /E /I /H /Y >nul
+if errorlevel 1 goto :error
+
+echo [7/7] Building combined installer when Inno Setup is available...
+set "ISCC="
+if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if defined ISCC (
+  "%ISCC%" "installer\DownimgSuite.iss"
+  if errorlevel 1 goto :error
+  echo [OK] Combined installer: dist\installer\DownimgSuite-Setup.exe
+) else (echo [INFO] Inno Setup 6 not found; portable folders are ready.)
 echo.
-echo Build finished: %CD%\dist\DownimgNext\DownimgNext.exe
-echo This is an onedir package. Distribute the complete DownimgNext folder, not the EXE alone.
-endlocal
+echo [SUCCESS] Both applications have been built.
+echo DownimgNext:    dist\DownimgNext\DownimgNext.exe
+echo MediaHarvester: dist\MediaHarvester\MediaHarvester.exe
+echo Run both from run_windows.bat or distribute the complete folders.
+pause
+exit /b 0
+:error
+echo [ERROR] Build failed. Review the first error above.
+pause
+exit /b 1
