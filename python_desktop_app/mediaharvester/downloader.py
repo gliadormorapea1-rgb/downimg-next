@@ -22,7 +22,7 @@ def file_hash(path):
             digest.update(chunk); size += len(chunk)
     return digest.hexdigest(), size
 
-def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None):
+def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None):
     if kind not in FOLDERS: raise ValueError("Unsupported media type")
     if not validate_public_url(url): raise ValueError("رفض رابط تنزيل غير عام أو غير صالح")
     folder = Path(root) / FOLDERS[kind]; folder.mkdir(parents=True, exist_ok=True)
@@ -33,6 +33,8 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
             temp = target.with_suffix(target.suffix + ".part")
             offset = temp.stat().st_size if temp.exists() else 0
             headers = {"User-Agent": UA}
+            if referer:
+                headers["Referer"] = referer
             if offset: headers["Range"] = f"bytes={offset}-"
             with requests.get(url, stream=True, timeout=(15, timeout), headers=headers) as response:
                 if not validate_public_url(str(response.url)):
