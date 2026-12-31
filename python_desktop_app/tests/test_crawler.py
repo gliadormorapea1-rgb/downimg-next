@@ -284,3 +284,10 @@ def test_visual_hash_distance_is_hamming_distance(tmp_path: Path):
     assert db.visual_hash_distance("0000000000000000", "00000000000000ff") == 8
     db.close()
 
+
+
+def test_adult_site_domains_are_blocked_in_downimgnext():
+    from utils.site_policy import is_blocked_site
+    assert is_blocked_site("https://pornhub.com/")
+    assert is_blocked_site("https://sub.example.xxx/gallery")
+    assert not is_blocked_site("https://example.org/gallery")

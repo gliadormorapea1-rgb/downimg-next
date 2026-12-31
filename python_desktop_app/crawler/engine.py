@@ -8,7 +8,7 @@ import urllib.robotparser
 from collections import deque
 from pathlib import Path
 from typing import Callable, Deque, Dict, Set, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 
 import aiohttp
 
@@ -25,6 +25,7 @@ from extractors.image_extractor import extract_images_and_links
 from utils.config import CrawlConfig
 from utils.logging_setup import setup_logger
 from utils.security import validate_public_url
+from utils.site_policy import is_blocked_site
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -131,6 +132,9 @@ class WebsiteCrawler:
                 pass
 
         self._emit_log("info", f"Validating target URL: {self.config.start_url}")
+        if is_blocked_site(self.config.start_url):
+            self._emit_log("warning", "Blocked adult-content website; no pages or files will be opened or downloaded.")
+            return
         ok, err = validate_public_url(self.config.start_url)
         if not ok:
             self._emit_log("error", err)
@@ -169,6 +173,8 @@ class WebsiteCrawler:
         async with aiohttp.ClientSession(headers=headers, connector=connector) as session:
             if self.config.respect_robots:
                 await self._load_robots_async(session, root)
+            else:
+                self._emit_log("warning", "robots.txt filtering is disabled for this run.")
 
             playwright_ctx = None
             browser = None
@@ -208,7 +214,7 @@ class WebsiteCrawler:
                     if (
                         self.config.respect_robots
                         and self._robots_loaded
-                        and  self._rp.can_fetch("*", url)
+                        and not self._rp.can_fetch("*", url)
                     ):
                         self._emit_log("warning", f"Skipped by robots.txt: {url}")
                         continue
@@ -236,6 +242,7 @@ class WebsiteCrawler:
                                 norm
                                 and is_same_site(norm, root)
                                 and is_crawlable_html_url(norm)
+                                and not is_blocked_site(norm)
                                 and norm not in self.queued
                             ):
                                 self.queued.add(norm)
@@ -245,6 +252,9 @@ class WebsiteCrawler:
                     sem = asyncio.Semaphore(max(1, self.config.concurrency))
 
                     async def _handle(cand: Dict):
+                        if is_blocked_site(cand.get("image_url", "")):
+                            self._emit_log("warning", f"Blocked adult-content media URL: {cand.get('image_url', '')}")
+                            return
                         async with sem:
                             status, record = await self.downloader.download_and_store(session, cand)
                             if status == "downloaded" and record:
@@ -304,12 +314,22 @@ class WebsiteCrawler:
             f"failed: {self.stats['failed']}.",
         )
 
+    async def _filter_browser_request(self, route, request) -> None:
+        if is_blocked_site(request.url):
+            await route.abort()
+        else:
+            await route.continue_()
+
     async def _fetch_html(self, session: aiohttp.ClientSession, browser, url: str) -> str:
+        if is_blocked_site(url):
+            self._emit_log("warning", f"Blocked adult-content URL: {url}")
+            return ""
         # Use domcontentloaded + brief scroll/settle so pages with analytics never hang on networkidle
         if browser is not None:
             page = None
             try:
                 page = await browser.new_page(user_agent=USER_AGENT)
+                await page.route("**/*", self._filter_browser_request)
                 await page.goto(
                     url,
                     wait_until="domcontentloaded",
@@ -345,11 +365,27 @@ class WebsiteCrawler:
                         pass
         try:
             timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
-            async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
-                ctype = resp.headers.get("Content-Type", "").lower()
-                if resp.status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
-                    return await resp.text(errors="replace")
-                self._emit_log("warning", f"HTTP {resp.status} ({ctype or 'unknown'}) for {url}")
+            current_url = url
+            for _ in range(6):
+                if is_blocked_site(current_url):
+                    self._emit_log("warning", f"Blocked redirect to adult-content URL: {current_url}")
+                    return ""
+                async with session.get(current_url, timeout=timeout, allow_redirects=False) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        location = resp.headers.get("Location")
+                        if not location:
+                            return ""
+                        current_url = urljoin(current_url, location)
+                        continue
+                    if is_blocked_site(str(resp.url)):
+                        self._emit_log("warning", f"Blocked redirect to adult-content URL: {resp.url}")
+                        return ""
+                    ctype = resp.headers.get("Content-Type", "").lower()
+                    if resp.status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
+                        return await resp.text(errors="replace")
+                    self._emit_log("warning", f"HTTP {resp.status} ({ctype or 'unknown'}) for {current_url}")
+                    return ""
+            self._emit_log("warning", f"Too many redirects while fetching {url}")
         except Exception as exc:
             self._emit_log("error", f"HTTP fetch failed for {url}: {exc}")
         return ""

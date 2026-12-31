@@ -6,7 +6,7 @@ import re
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QTextEdit,QPushButton,
     QCheckBox,QListWidget,QLabel,QFileDialog,QMessageBox,QSpinBox,QGroupBox,QTableWidget,QTableWidgetItem,
-    QTabWidget,QHeaderView,QProgressBar,QLineEdit)
+    QTabWidget,QHeaderView,QProgressBar,QLineEdit,QComboBox)
 from .worker import CrawlWorker, PdfExtractWorker, IndexExistingWorker
 from .db import Store
 
@@ -56,7 +56,11 @@ class MainWindow(QMainWindow):
         self.scrolls=QSpinBox(); self.scrolls.setRange(1,30); self.scrolls.setValue(8)
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
         self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
-        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js)):
+        self.respect_robots=QCheckBox("احترام تعليمات robots.txt"); self.respect_robots.setChecked(True)
+        self.adult_block=QCheckBox("حظر مواقع المحتوى الإباحي — إجباري"); self.adult_block.setChecked(True); self.adult_block.setEnabled(False)
+        self.image_max_mb=QSpinBox(); self.image_max_mb.setRange(1,20480); self.image_max_mb.setValue(512); self.image_max_mb.setSuffix(" MB")
+        self.video_quality=QComboBox(); self.video_quality.addItem("أعلى جودة متاحة (مع دمج الصوت)", "best"); self.video_quality.addItem("أفضل جودة متوافقة بدون دمج", "compatible")
+        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js),("",self.respect_robots),("",self.adult_block),("أقصى حجم للصورة",self.image_max_mb),("جودة الفيديو",self.video_quality)):
             if label: opts.addWidget(QLabel(label))
             opts.addWidget(widget)
         v.addLayout(opts)
@@ -69,7 +73,7 @@ class MainWindow(QMainWindow):
         v.addLayout(buttons)
         pr=QHBoxLayout(); self.download_label=QLabel("تقدم التنزيل: في انتظار البدء"); self.download_bar=QProgressBar()
         self.download_bar.setRange(0,100); pr.addWidget(self.download_label); pr.addWidget(self.download_bar,1); v.addLayout(pr)
-        self.log=QListWidget(); v.addWidget(self.log); tabs.addTab(home,"الفحص والتنزيل")
+        self.log=QListWidget(); self.log.clear(); v.addWidget(self.log); tabs.addTab(home,"الفحص والتنزيل")
         pdf_tab=QWidget(); pv=QVBoxLayout(pdf_tab)
         pv.addWidget(QLabel("ملفات PDF المكتشفة — ابحث بالاسم وحدد ما تريد تنزيله"))
         self.pdf_search=QLineEdit(); self.pdf_search.setPlaceholderText("اكتب جزءًا من اسم ملف PDF للبحث..."); self.pdf_search.textChanged.connect(self.filter_pdf_rows); pv.addWidget(self.pdf_search)
@@ -114,8 +118,12 @@ class MainWindow(QMainWindow):
             details = ("روابط غير صحيحة: "+", ".join(invalid[:3])) if invalid else "أدخل رابطًا واحدًا على الأقل واختر نوع ملفات."
             QMessageBox.warning(self,"تنبيه",details); return
         self.pdf_candidates=[]; self.pdf_table.setRowCount(0); self.pdf_search.clear(); self.pdf_download.setEnabled(False)
+        ffmpeg_state = "متاح" if shutil.which("ffmpeg") else "غير متاح؛ سيُستخدم أفضل مسار فيديو+صوت مدمج"
+        self.log.addItem(f"إعداد جودة الفيديو: {self.video_quality.currentText()} — FFmpeg: {ffmpeg_state}")
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
-            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value()),False)
+            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value(),
+            image_max_mb=self.image_max_mb.value(),video_quality=self.video_quality.currentData(),
+            respect_robots=self.respect_robots.isChecked()),False)
     def start_worker(self,worker,pdf_mode):
         self.pdf_download_mode=pdf_mode; self.start.setEnabled(False); self.pdf_download.setEnabled(False)
         self.stop.setEnabled(True); self.log.addItem("بدأت المهمة...")

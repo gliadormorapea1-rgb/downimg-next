@@ -164,17 +164,22 @@ class MainWindow(QMainWindow):
         self.spin_pages = QSpinBox(); self.spin_pages.setRange(1, 5000); self.spin_pages.setValue(100)
         self.spin_min_w = QSpinBox(); self.spin_min_w.setRange(0, 4000); self.spin_min_w.setValue(160)
         self.spin_min_h = QSpinBox(); self.spin_min_h.setRange(0, 4000); self.spin_min_h.setValue(120)
+        self.spin_max_image_mb = QSpinBox(); self.spin_max_image_mb.setRange(1, 20480); self.spin_max_image_mb.setValue(512); self.spin_max_image_mb.setSuffix(" MB")
         self.chk_robots = QCheckBox("Respect robots.txt"); self.chk_robots.setChecked(True)
+        self.chk_adult_block = QCheckBox("Block adult-content websites (always enabled)"); self.chk_adult_block.setChecked(True); self.chk_adult_block.setEnabled(False)
         self.chk_playwright = QCheckBox("Enable Playwright JS rendering"); self.chk_playwright.setChecked(False)
         self.chk_icons = QCheckBox("Include icons and logos"); self.chk_icons.setChecked(False)
         sg.addWidget(QLabel("Max crawl depth:"), 0, 0); sg.addWidget(self.spin_depth, 0, 1)
         sg.addWidget(QLabel("Max pages:"), 1, 0); sg.addWidget(self.spin_pages, 1, 1)
         sg.addWidget(QLabel("Min image width (px):"), 2, 0); sg.addWidget(self.spin_min_w, 2, 1)
         sg.addWidget(QLabel("Min image height (px):"), 3, 0); sg.addWidget(self.spin_min_h, 3, 1)
-        sg.addWidget(self.chk_robots, 4, 0, 1, 2)
-        sg.addWidget(self.chk_playwright, 5, 0, 1, 2)
-        sg.addWidget(self.chk_icons, 6, 0, 1, 2)
-        sg.setRowStretch(7, 1)
+        sg.addWidget(QLabel("Maximum original image file size:"), 4, 0); sg.addWidget(self.spin_max_image_mb, 4, 1)
+        sg.addWidget(QLabel("Images are saved in original bytes; this is a download-size limit, not resizing."), 5, 0, 1, 2)
+        sg.addWidget(self.chk_robots, 6, 0, 1, 2)
+        sg.addWidget(self.chk_playwright, 7, 0, 1, 2)
+        sg.addWidget(self.chk_icons, 8, 0, 1, 2)
+        sg.addWidget(self.chk_adult_block, 9, 0, 1, 2)
+        sg.setRowStretch(10, 1)
         self.tabs.addTab(settings_tab, "Crawler Settings")
 
         self._refresh_table()
@@ -195,6 +200,7 @@ class MainWindow(QMainWindow):
             respect_robots=self.chk_robots.isChecked(),
             use_playwright=self.chk_playwright.isChecked(),
             include_icons_and_logos=self.chk_icons.isChecked(),
+            max_image_bytes=self.spin_max_image_mb.value() * 1024 * 1024,
         )
 
     def _launch_worker(self, cfg: CrawlConfig, resume_saved: bool) -> None:
