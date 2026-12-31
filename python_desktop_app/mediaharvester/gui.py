@@ -167,6 +167,8 @@ class MainWindow(QMainWindow):
 
     def finish_existing_index(self):
         self.index_existing_btn.setEnabled(True)
+        self.index_existing_thread=None
+        self.index_existing_worker=None
         self.log.addItem("انتهت فهرسة التنزيلات القديمة.")
 
     def choose_pdfs_for_extraction(self):
@@ -196,6 +198,8 @@ class MainWindow(QMainWindow):
 
     def finish_pdf_extraction(self):
         self.pdf_extract_start.setEnabled(True)
+        self.pdf_extract_thread=None
+        self.pdf_extract_worker=None
         self.log.addItem("انتهت مهمة استخراج صور PDF.")
 
     def update_scan_progress(self,pages,found):
