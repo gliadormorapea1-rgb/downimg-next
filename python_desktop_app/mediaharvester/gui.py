@@ -1,5 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
+import html
 from urllib.parse import urlparse, unquote
 import re
 from PySide6.QtCore import QThread, Qt
@@ -10,22 +11,28 @@ from .worker import CrawlWorker, PdfExtractWorker, IndexExistingWorker
 from .db import Store
 
 def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
-    """Accept raw URLs and Markdown links pasted from browsers or ChatGPT."""
+    """Accept raw URLs and Markdown links, including escaped punctuation."""
     urls = []
     invalid = []
     for line in text.splitlines():
-        value = line.strip().rstrip(",;")
-        if not value:
+        value = html.unescape(line.strip()).replace("\u200b", "").replace("\ufeff", "")
+        if not value.strip():
             continue
         markdown_links = re.findall(r"\]\((https?://[^)\s]+)", value)
-        candidates = markdown_links or re.findall(r"https?://[^\s<>\"']+", value)
+        candidates = markdown_links or re.findall(r"https?://[^\s<>\"')\]]+", value)
         if not candidates:
-            invalid.append(value)
+            invalid.append(value.strip())
             continue
         for candidate in candidates:
-            candidate = candidate.rstrip(".,;:!؟")
+            candidate = candidate.strip().strip("[]()<>").rstrip(".,;:!؟")
+            candidate = re.sub(r"\\([./?#&=])", r"\1", candidate)
+            scheme, marker, remainder = candidate.partition("://")
+            if marker:
+                authority, slash, tail = remainder.partition("/")
+                authority = authority.replace("\\.", ".").replace("\\:", ":")
+                candidate = scheme + marker + authority + (slash + tail if slash else "")
             parsed = urlparse(candidate)
-            if parsed.scheme in ("http", "https") and parsed.netloc:
+            if parsed.scheme.lower() in ("http", "https") and parsed.hostname and "\\" not in parsed.hostname:
                 urls.append(candidate)
             else:
                 invalid.append(candidate)
