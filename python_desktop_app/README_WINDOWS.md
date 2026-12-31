@@ -73,4 +73,13 @@ pytest -q tests
 - Windows EXEs and installer must be built on Windows; they cannot be validated in this Linux environment.
 - Dynamic discovery is bounded by configured page/depth/scroll limits. Login-only, DRM-protected, blocked or interaction-only content may not be accessible.
 - Respect site terms, copyright, robots.txt and applicable download permissions.
-\n\n## Manual-by-default behavior\n\n- Installing the suite only copies files and creates shortcuts; neither application is started.\n- No Windows startup entry, scheduled task, Windows service, or background agent is registered.\n- No website crawl, media download, PDF extraction, old-library indexing, or dataset generation starts during installation or app launch.\n- MediaHarvester starts with Images, PDFs, Videos, Sitemap discovery, and JavaScript rendering all unchecked. Select each desired action explicitly.\n- DownimgNext starts with JavaScript rendering disabled. Respect robots.txt remains enabled as a protective default.\n- The installer requests no administrator elevation and installs per-user by default.\n
+
+
+## Manual-by-default behavior
+
+- Installing the suite only copies files and creates shortcuts; neither application is started.
+- No Windows startup entry, scheduled task, Windows service, or background agent is registered.
+- No website crawl, media download, PDF extraction, old-library indexing, or dataset generation starts during installation or app launch.
+- MediaHarvester starts with Images, PDFs, Videos, Sitemap discovery, and JavaScript rendering all unchecked. Select each desired action explicitly.
+- DownimgNext starts with JavaScript rendering disabled. Respect robots.txt remains enabled as a protective default.
+- The installer requests no administrator elevation and installs per-user by default.
