@@ -47,6 +47,25 @@ def _srcset_urls(value, base):
         candidates.append((score,urljoin(base,bits[0])))
     return [url for _,url in sorted(candidates, key=lambda item:item[0], reverse=True)]
 
+def _safe_get(session, url, **kwargs):
+    """Follow only redirects whose destination is not adult-blocked."""
+    current = url
+    for _ in range(6):
+        if is_blocked_site(current):
+            return None
+        response = session.get(current, allow_redirects=False, **kwargs)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = response.headers.get("Location")
+        response.close()
+        if not location:
+            return None
+        current = urljoin(current, location)
+        if is_blocked_site(current):
+            return None
+    return None
+
+
 def _sitemaps(root, session, limit=1500):
     p=urlparse(root); origin=f"{p.scheme}://{p.netloc}"
     queue=[origin+"/sitemap.xml",origin+"/sitemap_index.xml"]; seen=set(); pages=[]
@@ -55,7 +74,9 @@ def _sitemaps(root, session, limit=1500):
         if url in seen: continue
         seen.add(url)
         try:
-            response=session.get(url,timeout=12); response.raise_for_status()
+            response=_safe_get(session,url,timeout=12)
+            if response is None: continue
+            response.raise_for_status()
             xml=ET.fromstring(response.content)
         except Exception: continue
         for node in xml.iter():
@@ -157,8 +178,8 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     root=urlparse(start_url); queue=deque([(start_url,0)]); visited=set(); found={}
     robots=RobotFileParser()
     try:
-        rr=session.get(f"{root.scheme}://{root.netloc}/robots.txt",timeout=8)
-        robots.parse(rr.text.splitlines() if rr.ok else [])
+        rr=_safe_get(session,f"{root.scheme}://{root.netloc}/robots.txt",timeout=8)
+        robots.parse(rr.text.splitlines() if rr is not None and rr.ok else [])
     except Exception: robots.parse([])
     if respect_robots:
         if include_sitemap:
@@ -196,7 +217,9 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
             try:
-                response=session.get(url,timeout=25); response.raise_for_status()
+                response=_safe_get(session,url,timeout=25)
+                if response is None: continue
+                response.raise_for_status()
             except requests.RequestException: continue
             if is_blocked_site(response.url): continue
             direct=classify_url(response.url)
