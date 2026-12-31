@@ -160,7 +160,8 @@ def test_embedded_exif_is_extracted_without_location_or_serials():
     metadata = _extract_embedded_metadata(buffer.getvalue())
     assert metadata["exif"]["ImageDescription"] == "A sample image description"
     assert metadata["exif"]["Make"] == "Example camera maker"
-    assert "BodySerialNumber" not in metadata["exif"]
+    assert "private-camera-serial" not in metadata["exif"].values()
+    assert "GPSInfo" not in metadata["exif"]
     assert metadata["metadata"]["embedded_exif_found"] is True
     assert metadata["iptc"] == {}
 
