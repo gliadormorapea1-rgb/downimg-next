@@ -13,9 +13,9 @@ This repository contains two desktop tools that share one Python environment, on
 
 ### MediaHarvester
 - Add multiple website URLs in one task (one URL per line).
-- Select Images, PDFs and Videos independently.
+- Select Images, PDFs and Videos independently. Image/video downloads begin as assets are discovered; scanning continues in parallel. PDFs remain in the review tab and require explicit selection.
 - PDF review tab: search discovered PDF files by filename, inspect their source URL, select individual files or all visible results, then explicitly download only the selected PDFs. PDF files are not automatically downloaded during discovery.
-- Sitemap discovery, bounded same-site crawling, robots.txt checks.
+- Sitemap discovery, bounded same-site crawling, robots.txt checks. Image discovery prefers explicit original/full-resolution attributes, then the largest responsive srcset candidate, and sends the source page as the download Referer.
 - JavaScript/Playwright rendering, network-resource discovery, CSS backgrounds and lazy-loaded media.
 - Real byte-level download progress, resumable partial files and retry queue.
 - AI Dataset export: downloaded images are deduplicated by SHA-256 and indexed with source provenance, dimensions, blank annotation fields, and explicit unreviewed/unverified status.
@@ -84,3 +84,11 @@ pytest -q tests
 - MediaHarvester starts with Images, PDFs, Videos, Sitemap discovery, and JavaScript rendering all unchecked. Select each desired action explicitly.
 - DownimgNext starts with JavaScript rendering disabled. Respect robots.txt remains enabled as a protective default.
 - The installer requests no administrator elevation and installs per-user by default.
+
+
+## Download quality and access limits
+
+- MediaHarvester saves the bytes returned by the source URL without resizing or recompressing images.
+- When a page exposes an original/full-size image URL or responsive `srcset`, discovery prefers the original URL or largest available candidate.
+- Some websites expose only thumbnails, require authentication/subscription, use DRM, or render protected document pages. The app does not bypass login, paywalls, DRM, or other access controls; in those cases it can only collect resources publicly exposed to the browser session.
+- Downloads begin as images/videos are discovered; PDF files remain manual-review-only and are never automatically downloaded.
