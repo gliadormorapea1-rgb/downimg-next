@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import {
+  ArrowRight,
+  Download,
+  FlaskConical,
   FolderOpen,
   Moon,
   Pause,
@@ -7,10 +10,9 @@ import {
   RotateCcw,
   Square,
   Sun,
-  ArrowRight,
-  FlaskConical,
+  Trash2,
 } from 'lucide-react';
-import type { CrawlConfig, CrawlSessionSnapshot } from '../types/crawler';
+import type { ArchiveSummary, CrawlConfig, CrawlSessionSnapshot } from '../types/crawler';
 import {
   computeProgressPercent,
   formatCrawlStatus,
@@ -21,13 +23,17 @@ import {
 interface CrawlWorkbenchProps {
   snapshot: CrawlSessionSnapshot;
   config: CrawlConfig;
+  archives: ArchiveSummary[];
   isDark: boolean;
   onToggleTheme: () => void;
   onChangeConfig: (next: Partial<CrawlConfig>) => void;
+  onSwitchArchive: (name: string) => Promise<void>;
   onStartCrawl: (useSampleFixture?: boolean) => Promise<void>;
   onPauseCrawl: () => Promise<void>;
   onResumeCrawl: () => Promise<void>;
   onStopCrawl: () => Promise<void>;
+  onRetryFailed: () => Promise<void>;
+  onClearLogs: () => Promise<void>;
   onOpenGallery: () => void;
   actionError: string | null;
 }
@@ -35,24 +41,32 @@ interface CrawlWorkbenchProps {
 export function CrawlWorkbench({
   snapshot,
   config,
+  archives,
   isDark,
   onToggleTheme,
   onChangeConfig,
+  onSwitchArchive,
   onStartCrawl,
   onPauseCrawl,
   onResumeCrawl,
   onStopCrawl,
+  onRetryFailed,
+  onClearLogs,
   onOpenGallery,
   actionError,
 }: CrawlWorkbenchProps) {
-  const [logFilter, setLogFilter] = useState<'all' | 'error' | 'warning' | 'success'>('all');
+  const [logFilter, setLogFilter] = useState<'all' | 'info' | 'success' | 'warning' | 'error'>('all');
 
   const isRunning = snapshot.status === 'running';
+  const isStopping = snapshot.status === 'stopping';
+  const isBusy = isRunning || isStopping;
   const isPaused = snapshot.status === 'paused';
+  const targetMaxPages =
+    isRunning || isPaused || isStopping ? snapshot.config.maxPages : config.maxPages;
   const progressPct = computeProgressPercent(
     snapshot.stats.processedPages,
     snapshot.stats.discoveredPages,
-    config.maxPages,
+    targetMaxPages,
     snapshot.status
   );
 
@@ -115,18 +129,35 @@ export function CrawlWorkbench({
               value={config.startUrl}
               onChange={(e) => onChangeConfig({ startUrl: e.target.value })}
               placeholder="https://example.org"
-              disabled={isRunning}
+              disabled={isBusy}
               className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 disabled:opacity-60"
             />
           </div>
 
           <div className="lg:col-span-4 space-y-1.5">
-            <label
-              htmlFor="archive-folder"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300"
-            >
-              Output archive folder
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="archive-folder"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                Output archive folder
+              </label>
+              {archives.length > 1 && (
+                <select
+                  aria-label="Switch saved archive"
+                  disabled={isBusy}
+                  value={snapshot.archiveName}
+                  onChange={(e) => void onSwitchArchive(e.target.value)}
+                  className="text-[11px] font-mono bg-transparent text-sky-600 dark:text-sky-400 focus:outline-none cursor-pointer disabled:opacity-50"
+                >
+                  {archives.map((a) => (
+                    <option key={a.name} value={a.name} className="bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100">
+                      {a.name} ({a.recordCount})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="relative">
               <FolderOpen
                 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -135,19 +166,20 @@ export function CrawlWorkbench({
               <input
                 id="archive-folder"
                 type="text"
+                dir="auto"
                 value={config.archiveName}
                 onChange={(e) => onChangeConfig({ archiveName: e.target.value })}
                 placeholder="Website_Archive"
-                disabled={isRunning}
+                disabled={isBusy}
                 className="w-full pl-9 pr-3.5 py-2.5 text-sm font-mono rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 disabled:opacity-60"
               />
             </div>
           </div>
         </div>
 
-        {actionError && (
-          <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
-            {actionError}
+        {(actionError || snapshot.error) && (
+          <p role="alert" dir="auto" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+            {actionError || snapshot.error}
           </p>
         )}
 
@@ -155,7 +187,7 @@ export function CrawlWorkbench({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="submit"
-              disabled={isRunning}
+              disabled={isBusy}
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <Play className="w-4 h-4" aria-hidden="true" />
@@ -191,11 +223,22 @@ export function CrawlWorkbench({
               <Square className="w-4 h-4" aria-hidden="true" />
               Stop
             </button>
+
+            {snapshot.stats.failedDownloads > 0 && !isBusy && (
+              <button
+                type="button"
+                onClick={() => void onRetryFailed()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg border border-amber-300 dark:border-amber-800/80 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                Retry Failed ({snapshot.stats.failedDownloads})
+              </button>
+            )}
           </div>
 
           <button
             type="button"
-            disabled={isRunning}
+            disabled={isBusy}
             onClick={() => void onStartCrawl(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
@@ -239,6 +282,8 @@ export function CrawlWorkbench({
             />
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span>Active archive: {snapshot.archiveName}</span>
+            <span>Queued: {snapshot.stats.queuedPages}</span>
             <span>Duplicates merged: {snapshot.stats.duplicateImages}</span>
             <span>Filtered (size/format/icons): {snapshot.stats.filteredImages}</span>
             <span>Total occurrences: {snapshot.stats.totalOccurrences}</span>
@@ -272,9 +317,9 @@ export function CrawlWorkbench({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#0a0f1a]">
-              {(['all', 'success', 'warning', 'error'] as const).map((lvl) => (
+              {(['all', 'info', 'success', 'warning', 'error'] as const).map((lvl) => (
                 <button
                   key={lvl}
                   type="button"
@@ -289,6 +334,27 @@ export function CrawlWorkbench({
                 </button>
               ))}
             </div>
+
+            {snapshot.recentLogs.length > 0 && (
+              <div className="flex items-center gap-2">
+                <a
+                  href="/api/logs/download"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export
+                </a>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void onClearLogs()}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-40 whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear
+                </button>
+              </div>
+            )}
 
             {snapshot.stats.downloadedImages > 0 && (
               <button

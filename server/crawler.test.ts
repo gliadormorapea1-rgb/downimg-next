@@ -1,10 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { normalizeUrl, isSameSite, isLikelyHtmlPageUrl, isLikelyLoopUrl, deriveCategory } from './urlUtils';
-import { validatePublicUrlSyntax, isPrivateIpAddress, sanitizeArchiveName, normalizeSearchText, detectLanguage, safeResolveWithin } from './security';
+import {
+  validatePublicUrlSyntax,
+  isPrivateIpAddress,
+  sanitizeArchiveName,
+  sanitizeDownloadFilename,
+  normalizeSearchText,
+  detectLanguage,
+  safeResolveWithin,
+} from './security';
 import { RobotsPolicy } from './robots';
 import { extractImagesFromHtml, pickBestSrcsetCandidate } from './imageExtractor';
-import { filterImageRecords, formatPairedTxtContent } from './archiveStore';
+import { ArchiveStore, filterImageRecords, formatPairedTxtContent } from './archiveStore';
 import { DESCRIPTION_NOT_AVAILABLE, type ImageRecord } from '../src/types/crawler';
 
 test('URL normalization strips fragments, default ports, and tracking parameters', () => {
@@ -178,4 +189,133 @@ test('Arabic normalized search and paired TXT formatting work accurately', () =>
   assert.match(txt, /Image caption: مخطوطة أثرية/);
   assert.match(txt, /Extraction method: figure_figcaption/);
   assert.match(txt, /Confidence level: High/);
+});
+
+test('URL safety blocks hex-normalized IPv4-mapped IPv6 private addresses', () => {
+  assert.equal(validatePublicUrlSyntax('http://[::ffff:127.0.0.1]/secret').valid, false);
+  assert.equal(validatePublicUrlSyntax('http://[::ffff:7f00:1]/secret').valid, false);
+  assert.equal(validatePublicUrlSyntax('http://[::ffff:a9fe:a9fe]/latest/meta-data/').valid, false);
+  assert.equal(isPrivateIpAddress('::ffff:7f00:1'), true);
+  assert.equal(isPrivateIpAddress('::ffff:a9fe:a9fe'), true);
+  assert.equal(isPrivateIpAddress('::ffff:5db8:d822'), false); // 93.184.216.34
+});
+
+test('RobotsPolicy matches product token against full user-agent string', () => {
+  const policy = RobotsPolicy.parse(
+    `
+      User-agent: UniversalImageCrawler
+      Disallow: /restricted/
+      Allow: /restricted/open.html
+      Crawl-delay: 2
+
+      User-agent: *
+      Disallow: /
+    `,
+    'UniversalImageCrawler/1.0 (+https://example.org/bot)'
+  );
+  assert.equal(policy.isAllowed('https://example.org/public/page'), true);
+  assert.equal(policy.isAllowed('https://example.org/restricted/secret'), false);
+  assert.equal(policy.isAllowed('https://example.org/restricted/open.html'), true);
+  assert.equal(policy.crawlDelayMs, 2000);
+});
+
+test('pickBestSrcsetCandidate preserves commas inside CDN transform URLs', () => {
+  const srcset =
+    'https://cdn.example.org/image/upload/w_400,q_80/photo.jpg 400w, https://cdn.example.org/image/upload/w_1200,q_80,f_auto/photo.jpg 1200w';
+  const best = pickBestSrcsetCandidate(srcset, 'https://example.org/gallery');
+  assert.equal(best, 'https://cdn.example.org/image/upload/w_1200,q_80,f_auto/photo.jpg');
+
+  const noDesc = 'https://cdn.example.org/a,b.jpg, https://cdn.example.org/c,d.jpg 2x';
+  assert.equal(pickBestSrcsetCandidate(noDesc, 'https://example.org/'), 'https://cdn.example.org/c,d.jpg');
+});
+
+test('Caption extractor safely handles special characters in aria-describedby IDs', () => {
+  const html = `
+    <html>
+      <body>
+        <div class="gallery-item">
+          <a href="/full">
+            <picture>
+              <img src="/special.jpg" aria-describedby="cap:1.a[0]" />
+            </picture>
+          </a>
+          <p id="cap:1.a[0]">Rare botanical print restored in 2024.</p>
+        </div>
+      </body>
+    </html>
+  `;
+  const res = extractImagesFromHtml(html, 'https://example.org/');
+  assert.equal(res.candidates.length, 1);
+  assert.match(res.candidates[0].captionBundle.caption, /Rare botanical print restored in 2024/);
+});
+
+test('sanitizeDownloadFilename strips path traversal and unsafe header characters', () => {
+  assert.equal(sanitizeDownloadFilename('../../evil\r\nname?.jpg'), 'evil_name_.jpg');
+  assert.equal(sanitizeDownloadFilename(''), 'download');
+});
+
+test('ArchiveStore supports listArchives, deleteRecord, and clearLogs', async () => {
+  const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'crawler-test-'));
+  try {
+    const store = new ArchiveStore(tmpRoot, 'Test_Archive');
+    await store.ensureDirectories();
+    const imgDir = path.join(store.imagesDir, 'Gallery');
+    await fsp.mkdir(imgDir, { recursive: true });
+    const imgPath = path.join(imgDir, 'image_0001.jpg');
+    const txtPath = path.join(imgDir, 'image_0001.txt');
+    await fsp.writeFile(imgPath, Buffer.from('fake-jpeg'));
+    await fsp.writeFile(txtPath, 'caption', 'utf-8');
+
+    const record: ImageRecord = {
+      id: 'IMG-0001',
+      filename: 'image_0001.jpg',
+      txtFilename: 'image_0001.txt',
+      category: 'Gallery',
+      localFilePath: 'Images/Gallery/image_0001.jpg',
+      txtFilePath: 'Images/Gallery/image_0001.txt',
+      previewUrl: '/api/archive-file/Test_Archive/Gallery/image_0001.jpg',
+      imageHash: 'abc123',
+      imageUrl: 'https://example.org/photo.jpg',
+      sourceWebpageUrl: 'https://example.org/',
+      sourceDomain: 'example.org',
+      pageTitle: 'Gallery',
+      sectionHeading: '',
+      caption: 'Test photo',
+      description: 'Test description',
+      surroundingContext: '',
+      altText: '',
+      titleAttr: '',
+      width: 800,
+      height: 600,
+      fileSizeBytes: 9,
+      format: 'jpg',
+      downloadStatus: 'downloaded',
+      extractionMethod: 'figure_figcaption',
+      confidenceLevel: 'High',
+      language: 'en',
+      occurrences: [],
+      createdAt: new Date().toISOString(),
+    };
+    store.records.push(record);
+    store.hashIndex.set(record.imageHash, record);
+    await store.appendLog('info', 'Test log entry');
+    await store.persistDatabase();
+
+    const archives = await store.listArchives();
+    assert.equal(archives.length, 1);
+    assert.equal(archives[0].name, 'Test_Archive');
+    assert.equal(archives[0].recordCount, 1);
+
+    await store.clearLogs();
+    assert.equal(store.logs.length, 0);
+
+    const deleted = await store.deleteRecord('IMG-0001');
+    assert.equal(deleted?.id, 'IMG-0001');
+    assert.equal(store.records.length, 0);
+    assert.equal(store.hashIndex.has('abc123'), false);
+    await assert.rejects(() => fsp.access(imgPath));
+    await assert.rejects(() => fsp.access(txtPath));
+  } finally {
+    await fsp.rm(tmpRoot, { recursive: true, force: true });
+  }
 });

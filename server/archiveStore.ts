@@ -99,6 +99,7 @@ export class ArchiveStore {
   public hashIndex = new Map<string, ImageRecord>();
   public logs: LogEntry[] = [];
   private imageSeq = 0;
+  private persistQueue: Promise<void> = Promise.resolve();
 
   constructor(baseArchivesRoot = path.resolve(process.cwd(), 'archives'), archiveName = 'Website_Archive') {
     this.baseArchivesRoot = baseArchivesRoot;
@@ -144,6 +145,34 @@ export class ArchiveStore {
     await fsp.mkdir(this.logsDir, { recursive: true });
   }
 
+  async listArchives(): Promise<Array<{ name: string; recordCount: number; updatedAt: string | null }>> {
+    await fsp.mkdir(this.baseArchivesRoot, { recursive: true });
+    const entries = await fsp.readdir(this.baseArchivesRoot, { withFileTypes: true });
+    const results: Array<{ name: string; recordCount: number; updatedAt: string | null }> = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      try {
+        const dir = safeResolveWithin(this.baseArchivesRoot, entry.name);
+        const dbPath = safeResolveWithin(dir, 'Database', 'images_index_db.json');
+        let recordCount = 0;
+        let updatedAt: string | null = null;
+        try {
+          const raw = await fsp.readFile(dbPath, 'utf-8');
+          const parsed = JSON.parse(raw) as { records?: unknown[]; updatedAt?: string };
+          recordCount = Array.isArray(parsed.records) ? parsed.records.length : 0;
+          updatedAt = typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null;
+        } catch {
+          const st = await fsp.stat(dir);
+          updatedAt = st.mtime.toISOString();
+        }
+        results.push({ name: entry.name, recordCount, updatedAt });
+      } catch {
+        // skip invalid directories
+      }
+    }
+    return results.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   async resetArchive(newArchiveName?: string): Promise<void> {
     if (newArchiveName) {
       this.archiveName = sanitizeArchiveName(newArchiveName);
@@ -152,6 +181,7 @@ export class ArchiveStore {
     this.hashIndex.clear();
     this.logs = [];
     this.imageSeq = 0;
+    await this.persistQueue.catch(() => {});
     await fsp.rm(this.archiveDir, { recursive: true, force: true });
     await this.ensureDirectories();
     await this.persistDatabase();
@@ -223,6 +253,40 @@ export class ArchiveStore {
     await fsp.writeFile(txtDiskPath, formatPairedTxtContent(record), 'utf-8');
   }
 
+  async deleteRecord(recordId: string): Promise<ImageRecord | null> {
+    const idx = this.records.findIndex((r) => r.id === recordId);
+    if (idx === -1) return null;
+    const [removed] = this.records.splice(idx, 1);
+    if (removed.imageHash && this.hashIndex.get(removed.imageHash)?.id === removed.id) {
+      this.hashIndex.delete(removed.imageHash);
+    }
+    for (const rel of [removed.localFilePath, removed.txtFilePath]) {
+      if (!rel) continue;
+      const parts = rel.split('/');
+      if (parts.length === 3) {
+        try {
+          const diskPath = safeResolveWithin(this.imagesDir, parts[1], parts[2]);
+          await fsp.rm(diskPath, { force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+    await this.persistDatabase();
+    return removed;
+  }
+
+  async clearLogs(): Promise<void> {
+    this.logs = [];
+    try {
+      await this.ensureDirectories();
+      await fsp.writeFile(this.logFilePath, '', 'utf-8');
+    } catch {
+      // ignore
+    }
+    await this.persistDatabase();
+  }
+
   async appendLog(level: LogEntry['level'], message: string): Promise<LogEntry> {
     const entry: LogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -248,26 +312,31 @@ export class ArchiveStore {
   }
 
   async persistDatabase(): Promise<void> {
-    await this.ensureDirectories();
-    const payload = JSON.stringify(
-      {
-        archiveName: this.archiveName,
-        updatedAt: new Date().toISOString(),
-        imageSeq: this.imageSeq,
-        records: this.records,
-        logs: this.logs.slice(-300),
-      },
-      null,
-      2
-    );
-    const tmp = `${this.dbFilePath}.tmp`;
-    await fsp.writeFile(tmp, payload, 'utf-8');
-    await fsp.rename(tmp, this.dbFilePath);
+    const run = async () => {
+      await this.ensureDirectories();
+      const payload = JSON.stringify(
+        {
+          archiveName: this.archiveName,
+          updatedAt: new Date().toISOString(),
+          imageSeq: this.imageSeq,
+          records: this.records,
+          logs: this.logs.slice(-300),
+        },
+        null,
+        2
+      );
+      const tmp = `${this.dbFilePath}.${process.pid}.${Date.now()}.tmp`;
+      await fsp.writeFile(tmp, payload, 'utf-8');
+      await fsp.rename(tmp, this.dbFilePath);
+    };
+    const next = this.persistQueue.then(run, run);
+    this.persistQueue = next.catch(() => {});
+    await next;
   }
 
   async saveCrawlState(state: unknown): Promise<void> {
     await this.ensureDirectories();
-    const tmp = `${this.stateFilePath}.tmp`;
+    const tmp = `${this.stateFilePath}.${process.pid}.${Date.now()}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(state, null, 2), 'utf-8');
     await fsp.rename(tmp, this.stateFilePath);
   }
@@ -296,45 +365,59 @@ export class ArchiveStore {
   buildFlatExportRows(): Array<Record<string, string | number>> {
     const rows: Array<Record<string, string | number>> = [];
     for (const rec of this.records) {
+      const base = {
+        'Image ID': rec.id,
+        Filename: rec.filename,
+        Status: rec.downloadStatus,
+        Category: rec.category,
+        Language: rec.language,
+        'Image URL': rec.imageUrl,
+        'Local File Path': rec.localFilePath,
+        Width: rec.width,
+        Height: rec.height,
+        Format: rec.format.toUpperCase(),
+        'File Size (Bytes)': rec.fileSizeBytes,
+        'SHA-256 Hash': rec.imageHash,
+        'Error Message': rec.errorMessage || '',
+      };
       if (rec.occurrences.length > 0) {
         for (const occ of rec.occurrences) {
           rows.push({
-            'Image ID': rec.id,
-            Filename: rec.filename,
+            ...base,
             Caption: occ.caption,
             Description: occ.description,
             Context: occ.surroundingContext,
             'Page Title': occ.pageTitle,
-            'Image URL': rec.imageUrl,
             'Webpage URL': occ.webpageUrl,
-            'Local File Path': rec.localFilePath,
-            Width: rec.width,
-            Height: rec.height,
-            Format: rec.format.toUpperCase(),
             'Extraction Method': occ.extractionMethod,
             Confidence: occ.confidenceLevel,
           });
         }
       } else {
         rows.push({
-          'Image ID': rec.id,
-          Filename: rec.filename,
+          ...base,
           Caption: rec.caption,
           Description: rec.description,
           Context: rec.surroundingContext,
           'Page Title': rec.pageTitle,
-          'Image URL': rec.imageUrl,
           'Webpage URL': rec.sourceWebpageUrl,
-          'Local File Path': rec.localFilePath,
-          Width: rec.width,
-          Height: rec.height,
-          Format: rec.format.toUpperCase(),
           'Extraction Method': rec.extractionMethod,
           Confidence: rec.confidenceLevel,
         });
       }
     }
     return rows;
+  }
+
+  private async writeExportAtomic(filename: string, data: Buffer | string, encoding?: BufferEncoding): Promise<void> {
+    const target = safeResolveWithin(this.exportsDir, filename);
+    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    if (encoding) {
+      await fsp.writeFile(tmp, data, encoding);
+    } else {
+      await fsp.writeFile(tmp, data);
+    }
+    await fsp.rename(tmp, target);
   }
 
   async generateExcelBuffer(): Promise<Buffer> {
@@ -350,6 +433,9 @@ export class ArchiveStore {
     const columns = [
       { header: 'Image ID', key: 'Image ID', width: 12 },
       { header: 'Filename', key: 'Filename', width: 18 },
+      { header: 'Status', key: 'Status', width: 13 },
+      { header: 'Category', key: 'Category', width: 22 },
+      { header: 'Language', key: 'Language', width: 11 },
       { header: 'Caption', key: 'Caption', width: 42 },
       { header: 'Description', key: 'Description', width: 42 },
       { header: 'Context', key: 'Context', width: 46 },
@@ -360,8 +446,11 @@ export class ArchiveStore {
       { header: 'Width', key: 'Width', width: 10 },
       { header: 'Height', key: 'Height', width: 10 },
       { header: 'Format', key: 'Format', width: 10 },
+      { header: 'File Size (Bytes)', key: 'File Size (Bytes)', width: 16 },
       { header: 'Extraction Method', key: 'Extraction Method', width: 24 },
       { header: 'Confidence', key: 'Confidence', width: 14 },
+      { header: 'SHA-256 Hash', key: 'SHA-256 Hash', width: 24 },
+      { header: 'Error Message', key: 'Error Message', width: 32 },
     ];
     sheet.columns = columns;
 
@@ -395,7 +484,7 @@ export class ArchiveStore {
 
     const arrayBuffer = await workbook.xlsx.writeBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    await fsp.writeFile(safeResolveWithin(this.exportsDir, 'images_index.xlsx'), buffer);
+    await this.writeExportAtomic('images_index.xlsx', buffer);
     return buffer;
   }
 
@@ -404,6 +493,9 @@ export class ArchiveStore {
     const headers = [
       'Image ID',
       'Filename',
+      'Status',
+      'Category',
+      'Language',
       'Caption',
       'Description',
       'Context',
@@ -414,8 +506,11 @@ export class ArchiveStore {
       'Width',
       'Height',
       'Format',
+      'File Size (Bytes)',
       'Extraction Method',
       'Confidence',
+      'SHA-256 Hash',
+      'Error Message',
     ];
     const escapeCell = (val: string | number): string => {
       const str = String(val ?? '');
@@ -430,7 +525,7 @@ export class ArchiveStore {
     ];
     // UTF-8 BOM ensures Microsoft Excel opens Arabic characters cleanly
     const csv = '\uFEFF' + lines.join('\r\n');
-    await fsp.writeFile(safeResolveWithin(this.exportsDir, 'images_index.csv'), csv, 'utf-8');
+    await this.writeExportAtomic('images_index.csv', csv, 'utf-8');
     return csv;
   }
 
@@ -441,12 +536,14 @@ export class ArchiveStore {
         archiveName: this.archiveName,
         exportedAt: new Date().toISOString(),
         totalImages: this.records.length,
+        downloadedImages: this.records.filter((r) => r.downloadStatus === 'downloaded').length,
+        failedImages: this.records.filter((r) => r.downloadStatus === 'failed').length,
         occurrences: this.buildFlatExportRows(),
       },
       null,
       2
     );
-    await fsp.writeFile(safeResolveWithin(this.exportsDir, 'images_index.json'), payload, 'utf-8');
+    await this.writeExportAtomic('images_index.json', payload, 'utf-8');
     return payload;
   }
 
@@ -456,14 +553,29 @@ export class ArchiveStore {
     await this.generateJsonString();
 
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        if (err) reject(err);
+        else resolve();
+      };
       const archive = new ZipArchive({ zlib: { level: 6 } });
-      archive.on('error', reject);
-      writable.on('finish', resolve);
+      archive.on('error', (err) => done(err));
+      archive.on('warning', (err) => {
+        if (err.code !== 'ENOENT') done(err);
+      });
+      writable.on('finish', () => done());
+      writable.on('close', () => done());
+      writable.on('error', (err) => {
+        archive.abort();
+        done(err);
+      });
       archive.pipe(writable);
       if (fs.existsSync(this.archiveDir)) {
         archive.directory(this.archiveDir, this.archiveName);
       }
-      archive.finalize().catch(reject);
+      archive.finalize().catch((err) => done(err instanceof Error ? err : new Error(String(err))));
     });
   }
 }

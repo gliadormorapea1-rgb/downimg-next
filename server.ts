@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { ArchiveStore, filterImageRecords, formatPairedTxtContent } from './server/archiveStore';
 import { CrawlerEngine } from './server/crawlerEngine';
-import { safeResolveWithin, sanitizeArchiveName, sanitizeSegment } from './server/security';
+import { safeResolveWithin, sanitizeArchiveName, sanitizeDownloadFilename, sanitizeSegment } from './server/security';
 import type { PythonProjectFile } from './src/types/crawler';
 
 dotenv.config();
@@ -101,15 +101,68 @@ async function bootstrap() {
     res.json(snapshot);
   });
 
+  // List & switch saved archives
+  app.get('/api/archives', async (_req, res) => {
+    try {
+      const archives = await store.listArchives();
+      res.json({ activeArchive: store.archiveName, archives });
+    } catch {
+      res.status(500).json({ error: 'Unable to list saved archives.' });
+    }
+  });
+
+  app.post('/api/archives/select', async (req, res) => {
+    try {
+      const name = typeof req.body?.archiveName === 'string' ? req.body.archiveName : '';
+      if (!name.trim()) {
+        res.status(400).json({ error: 'Archive name is required.' });
+        return;
+      }
+      const snapshot = await engine.switchArchive(name);
+      res.json(snapshot);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to switch archive.';
+      res.status(409).json({ error: message });
+    }
+  });
+
   app.post('/api/archive/clear', async (_req, res) => {
     const snap = engine.getSnapshot();
-    if (snap.status === 'running') {
+    if (snap.status === 'running' || snap.status === 'stopping') {
       res.status(409).json({ error: 'Stop the active crawl before clearing the archive.' });
       return;
     }
     await store.resetArchive(store.archiveName);
     await store.clearCrawlState();
+    await engine.resetStateAfterArchiveClear();
     res.json({ ok: true, status: engine.getSnapshot() });
+  });
+
+  // Logs management
+  app.get('/api/logs/download', async (_req, res) => {
+    try {
+      const content = fs.existsSync(store.logFilePath)
+        ? await fsp.readFile(store.logFilePath, 'utf-8')
+        : store.logs
+            .map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}`)
+            .join('\n');
+      const safeName = sanitizeDownloadFilename(`${store.archiveName}_crawler.log`, 'crawler.log');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(content);
+    } catch {
+      res.status(500).json({ error: 'Unable to download crawler log.' });
+    }
+  });
+
+  app.post('/api/logs/clear', async (_req, res) => {
+    try {
+      await store.clearLogs();
+      res.json({ ok: true, status: engine.getSnapshot() });
+    } catch {
+      res.status(500).json({ error: 'Unable to clear crawler log.' });
+    }
   });
 
   // Searchable database API (Arabic & English normalized search)
@@ -139,7 +192,48 @@ async function bootstrap() {
     });
   });
 
-  // Retrieve paired .txt metadata content for an image
+  // Retry failed downloads (all or single record)
+  app.post('/api/images/retry-failed', async (_req, res) => {
+    try {
+      const result = await engine.retryFailedRecords();
+      res.json({ ...result, status: engine.getSnapshot() });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to retry failed downloads.';
+      res.status(409).json({ error: message });
+    }
+  });
+
+  app.post('/api/images/:id/retry', async (req, res) => {
+    try {
+      const result = await engine.retryFailedRecords(req.params.id);
+      if (result.retried === 0) {
+        res.status(404).json({ error: 'Failed image record not found.' });
+        return;
+      }
+      res.json({ ...result, status: engine.getSnapshot() });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to retry image download.';
+      res.status(409).json({ error: message });
+    }
+  });
+
+  // Delete a single record and its paired files
+  app.delete('/api/images/:id', async (req, res) => {
+    const snap = engine.getSnapshot();
+    if (snap.status === 'running' || snap.status === 'stopping') {
+      res.status(409).json({ error: 'Stop the active crawl before deleting records.' });
+      return;
+    }
+    const removed = await store.deleteRecord(req.params.id);
+    if (!removed) {
+      res.status(404).json({ error: 'Image record not found.' });
+      return;
+    }
+    engine.recomputeStatsFromRecords();
+    res.json({ ok: true, removedId: removed.id, status: engine.getSnapshot() });
+  });
+
+  // Retrieve or download paired .txt metadata content for an image
   app.get('/api/images/:id/txt', (req, res) => {
     const rec = store.records.find((r) => r.id === req.params.id);
     if (!rec) {
@@ -147,6 +241,11 @@ async function bootstrap() {
       return;
     }
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (req.query.download === '1') {
+      const safeName = sanitizeDownloadFilename(rec.txtFilename || `${rec.id}.txt`, 'metadata.txt');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    }
     res.send(formatPairedTxtContent(rec));
   });
 
@@ -167,6 +266,9 @@ async function bootstrap() {
         return;
       }
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Disposition', `attachment; filename="${sanitizeDownloadFilename(filename)}"`);
+      }
       res.sendFile(filePath);
     } catch {
       res.status(400).send('Invalid archive path');
@@ -277,6 +379,20 @@ async function bootstrap() {
     archive.pipe(res);
     archive.directory(PYTHON_PROJECT_ROOT, 'Universal_Image_Crawler_Windows');
     archive.finalize();
+  });
+
+  // Return JSON 404 for unknown API endpoints instead of SPA HTML
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Friendly JSON error handler for malformed JSON bodies
+  app.use((err: Error & { status?: number; type?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    next(err);
   });
 
   // Mount Vite middleware in dev, or static dist in production

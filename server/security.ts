@@ -31,15 +31,30 @@ export function isPrivateIpv4(ip: string): boolean {
 }
 
 export function isPrivateIpv6(ip: string): boolean {
-  const normalized = ip.toLowerCase().trim();
-  if (normalized === '::' || normalized === '::1') return true;
-  if (normalized.startsWith('::ffff:')) {
-    const mapped = normalized.slice(7);
-    if (net.isIPv4(mapped)) return isPrivateIpv4(mapped);
+  const normalized = ip.toLowerCase().trim().replace(/^\[|\]$/g, '');
+  if (!normalized || normalized === '::' || normalized === '::1') return true;
+  if (/^(0+:){7}0*1?$/.test(normalized)) return true;
+
+  // Dotted IPv4-mapped IPv6 (e.g., ::ffff:127.0.0.1)
+  const dottedMapped = normalized.match(/(?:^::ffff:|:(?:0+:)*ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dottedMapped) {
+    return net.isIPv4(dottedMapped[1]) ? isPrivateIpv4(dottedMapped[1]) : true;
   }
-  if (normalized.startsWith('fe80:')) return true; // link-local
+
+  // Hex IPv4-mapped IPv6 normalized by Node URL parser (e.g., ::ffff:7f00:1 or ::ffff:a9fe:a9fe)
+  const hexMapped = normalized.match(/(?:^::ffff:|:(?:0+:)*ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexMapped) {
+    const hi = Number.parseInt(hexMapped[1], 16);
+    const lo = Number.parseInt(hexMapped[2], 16);
+    const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    return isPrivateIpv4(ipv4);
+  }
+
+  if (normalized.startsWith('fe80:') || normalized.startsWith('feb')) return true; // link-local fe80::/10
+  if (normalized.startsWith('fea') || normalized.startsWith('fe9')) return true; // link-local fe80::/10
   if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA fc00::/7
   if (normalized.startsWith('ff')) return true; // multicast
+  if (normalized.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
   return false;
 }
 
@@ -178,4 +193,13 @@ export function normalizeSearchText(text: string): string {
     .replace(/ة/g, 'ه')
     .replace(/ى/g, 'ي')
     .trim();
+}
+
+export function sanitizeDownloadFilename(name: string, fallback = 'download'): string {
+  const cleaned = path
+    .basename(name || fallback)
+    .replace(/[^a-zA-Z0-9_\-.\u0600-\u06FF]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 120);
+  return cleaned || fallback;
 }

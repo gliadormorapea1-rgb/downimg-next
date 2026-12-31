@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink, FileText, Image as ImageIcon, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { ImageRecord } from '../types/crawler';
 import {
   formatBytes,
@@ -10,19 +20,31 @@ import {
 
 interface MetadataInspectorProps {
   record: ImageRecord | null;
+  isBusy: boolean;
   onClose: () => void;
+  onRetryRecord: (id: string) => Promise<void>;
+  onDeleteRecord: (id: string) => Promise<void>;
 }
 
-export function MetadataInspector({ record, onClose }: MetadataInspectorProps) {
+export function MetadataInspector({
+  record,
+  isBusy,
+  onClose,
+  onRetryRecord,
+  onDeleteRecord,
+}: MetadataInspectorProps) {
   const [txtPreview, setTxtPreview] = useState<string>('');
   const [showTxt, setShowTxt] = useState(false);
   const [copied, setCopied] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [actionPending, setActionPending] = useState(false);
 
   useEffect(() => {
     setImgError(false);
     setShowTxt(false);
     setCopied(false);
+    setConfirmDelete(false);
     if (!record) {
       setTxtPreview('');
       return;
@@ -39,7 +61,7 @@ export function MetadataInspector({ record, onClose }: MetadataInspectorProps) {
     return () => {
       cancelled = true;
     };
-  }, [record?.id]);
+  }, [record?.id, record?.downloadStatus, record?.occurrences.length]);
 
   if (!record) return null;
 
@@ -54,6 +76,25 @@ export function MetadataInspector({ record, onClose }: MetadataInspectorProps) {
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // clipboard unavailable
+    }
+  };
+
+  const handleRetry = async () => {
+    setActionPending(true);
+    try {
+      await onRetryRecord(record.id);
+    } finally {
+      setActionPending(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setActionPending(true);
+    try {
+      await onDeleteRecord(record.id);
+    } finally {
+      setActionPending(false);
+      setConfirmDelete(false);
     }
   };
 
@@ -87,7 +128,7 @@ export function MetadataInspector({ record, onClose }: MetadataInspectorProps) {
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate font-mono">
               {record.filename || record.id}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+            <p dir="auto" className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               {record.id} · {record.category} · {record.format ? record.format.toUpperCase() : 'UNKNOWN'}
               {record.width > 0 ? ` · ${record.width}×${record.height}` : ''}
               {record.fileSizeBytes > 0 ? ` · ${formatBytes(record.fileSizeBytes)}` : ''}
@@ -117,9 +158,77 @@ export function MetadataInspector({ record, onClose }: MetadataInspectorProps) {
             ) : (
               <div className="flex flex-col items-center gap-2 text-slate-500 dark:text-slate-400 p-6 text-center">
                 <ImageIcon className="w-8 h-8 opacity-60" />
-                <span className="text-sm">
+                <span dir="auto" className="text-sm">
                   {record.errorMessage || 'Image preview unavailable'}
                 </span>
+              </div>
+            )}
+          </div>
+
+          {record.downloadStatus === 'failed' && record.errorMessage && (
+            <div className="rounded-lg border border-rose-300/70 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-3">
+              <span dir="auto" className="min-w-0 break-words">
+                Failure reason: {record.errorMessage}
+              </span>
+              <button
+                type="button"
+                disabled={isBusy || actionPending}
+                onClick={() => void handleRetry()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50 transition-colors shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {actionPending ? 'Retrying...' : 'Retry Download'}
+              </button>
+            </div>
+          )}
+
+          {/* Direct actions bar */}
+          <div className="flex flex-wrap items-center gap-2">
+            {record.previewUrl && record.downloadStatus === 'downloaded' && (
+              <a
+                href={`${record.previewUrl}?download=1`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-500" />
+                Download Image
+              </a>
+            )}
+            <a
+              href={`/api/images/${encodeURIComponent(record.id)}/txt?download=1`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5 text-emerald-500" />
+              Download .txt
+            </a>
+
+            {!confirmDelete ? (
+              <button
+                type="button"
+                disabled={isBusy || actionPending}
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex items-center gap-1.5 ml-auto px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-300 dark:border-rose-800/80 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  disabled={actionPending}
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy || actionPending}
+                  onClick={() => void handleDelete()}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50"
+                >
+                  {actionPending ? 'Deleting...' : 'Confirm Delete'}
+                </button>
               </div>
             )}
           </div>

@@ -81,13 +81,18 @@ function findImageSpecificCaption($: CheerioAPI, img: ReturnType<CheerioAPI>): s
     cleanText(img.attr('data-title'));
   if (isMeaningfulText(attrCap)) return attrCap;
 
-  // 2. aria-describedby / aria-labelledby references
+  // 2. aria-describedby / aria-labelledby references (safe attribute lookup avoids selector crashes)
   const describedBy = img.attr('aria-describedby') || img.attr('aria-labelledby');
   if (describedBy) {
-    const parts = describedBy
-      .split(/\s+/)
-      .map((id) => cleanText($(`[id="${id.replace(/"/g, '')}"]`).text()))
-      .filter(isMeaningfulText);
+    const ids = new Set(describedBy.split(/\s+/).filter(Boolean));
+    const parts: string[] = [];
+    $('[id]').each((_, el) => {
+      const elId = $(el).attr('id');
+      if (elId && ids.has(elId)) {
+        const txt = cleanText($(el).text());
+        if (isMeaningfulText(txt)) parts.push(txt);
+      }
+    });
     if (parts.length > 0) return parts.join(' ');
   }
 
@@ -116,16 +121,27 @@ function findImageSpecificCaption($: CheerioAPI, img: ReturnType<CheerioAPI>): s
 }
 
 function findNearbyDescriptiveText($: CheerioAPI, img: ReturnType<CheerioAPI>): string {
+  // Unwrap <picture> and <a> wrappers so linked gallery images still find sibling captions
+  let anchor = img;
+  for (let step = 0; step < 2; step++) {
+    const p = anchor.parent();
+    if (p.length && (p.is('picture') || p.is('a')) && countImagesInContainer($, p) <= 1) {
+      anchor = p;
+    } else {
+      break;
+    }
+  }
+
   // Only trust sibling text inside a tight container dedicated to this single image
-  const wrapper = img.parent();
+  const wrapper = anchor.parent();
   if (!wrapper.length || wrapper.is('body, html, main, article, section')) return '';
 
   const imgCount = countImagesInContainer($, wrapper);
   if (imgCount <= 1) {
     // Check immediate sibling paragraphs or descriptive spans/divs
-    const directCandidates = img
+    const directCandidates = anchor
       .nextAll('p, div, span, small, em')
-      .add(img.prevAll('p, span'))
+      .add(anchor.prevAll('p, span'))
       .toArray();
     for (const node of directCandidates) {
       const candidate = $(node);
@@ -134,17 +150,6 @@ function findNearbyDescriptiveText($: CheerioAPI, img: ReturnType<CheerioAPI>): 
       const text = cleanText(candidate.text(), 420);
       if (text.length >= 16 && text.length <= 420 && isMeaningfulText(text)) {
         return text;
-      }
-    }
-  }
-  // Check picture wrapper parent
-  if (wrapper.is('picture')) {
-    const outer = wrapper.parent();
-    if (outer.length && countImagesInContainer($, outer) <= 1 && !outer.is('body, main, section')) {
-      const nextP = wrapper.next('p, div.desc, div.description, small, span');
-      if (nextP.length) {
-        const text = cleanText(nextP.text(), 420);
-        if (text.length >= 16 && isMeaningfulText(text)) return text;
       }
     }
   }

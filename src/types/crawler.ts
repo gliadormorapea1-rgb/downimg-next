@@ -138,6 +138,12 @@ export interface PythonProjectFile {
   content?: string;
 }
 
+export interface ArchiveSummary {
+  name: string;
+  recordCount: number;
+  updatedAt: string | null;
+}
+
 export const DEFAULT_CRAWL_CONFIG: CrawlConfig = {
   startUrl: '',
   archiveName: 'Website_Archive',

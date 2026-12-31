@@ -62,8 +62,15 @@ export class RobotsPolicy {
       }
     }
 
-    const ua = userAgent.toLowerCase();
-    const matched = groups.get(ua) || groups.get('*');
+    const ua = userAgent.toLowerCase().trim();
+    const productToken = ua.split(/[\s/]/)[0];
+    const matched =
+      groups.get(ua) ||
+      (productToken ? groups.get(productToken) : undefined) ||
+      [...groups.entries()].find(
+        ([agent]) => agent !== '*' && agent.length >= 3 && ua.includes(agent)
+      )?.[1] ||
+      groups.get('*');
     if (!matched) {
       return new RobotsPolicy();
     }
@@ -82,23 +89,25 @@ export class RobotsPolicy {
 
     let bestMatch: { length: number; allow: boolean } | null = null;
     for (const rule of this.rules) {
-      const pattern = rule.path;
-      const escaped = pattern
+      const rawPattern = rule.path.trim();
+      if (!rawPattern) continue;
+      const anchoredEnd = rawPattern.endsWith('$');
+      const patternBody = anchoredEnd ? rawPattern.slice(0, -1) : rawPattern;
+      const escaped = patternBody
         .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
         .replace(/\*/g, '.*');
-      const anchoredEnd = pattern.endsWith('$');
-      const regexStr = anchoredEnd ? `^${escaped.slice(0, -2)}$` : `^${escaped}`;
+      const regexStr = anchoredEnd ? `^${escaped}$` : `^${escaped}`;
       try {
         const re = new RegExp(regexStr);
         if (re.test(target)) {
-          const len = pattern.length;
+          const len = patternBody.length;
           if (!bestMatch || len > bestMatch.length || (len === bestMatch.length && rule.allow)) {
             bestMatch = { length: len, allow: rule.allow };
           }
         }
       } catch {
-        if (target.startsWith(pattern)) {
-          const len = pattern.length;
+        if (target.startsWith(patternBody)) {
+          const len = patternBody.length;
           if (!bestMatch || len > bestMatch.length || (len === bestMatch.length && rule.allow)) {
             bestMatch = { length: len, allow: rule.allow };
           }

@@ -1,21 +1,28 @@
-import { useState } from 'react';
-import { Image as ImageIcon, Search, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Image as ImageIcon, RotateCcw, Search, X } from 'lucide-react';
 import type { ImageRecord } from '../types/crawler';
 import { formatExtractionMethod, getConfidenceColorClass } from '../utils/formatters';
 
 interface GalleryViewProps {
   records: ImageRecord[];
+  totalRecords: number;
+  failedCount: number;
   categories: string[];
+  domains: string[];
   query: string;
   category: string;
+  domain: string;
   language: string;
   status: string;
   method: string;
+  isBusy: boolean;
   onChangeQuery: (q: string) => void;
   onChangeCategory: (c: string) => void;
+  onChangeDomain: (d: string) => void;
   onChangeLanguage: (l: string) => void;
   onChangeStatus: (s: string) => void;
   onChangeMethod: (m: string) => void;
+  onRetryFailed: () => Promise<void>;
   onSelectRecord: (rec: ImageRecord) => void;
   onGoToWorkbench: () => void;
 }
@@ -28,6 +35,10 @@ function GalleryCard({
   onSelect: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [record.previewUrl, record.downloadStatus]);
 
   return (
     <button
@@ -77,7 +88,7 @@ function GalleryCard({
         </p>
 
         <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
-          <span className="truncate">{record.sourceDomain}</span>
+          <span dir="auto" className="truncate">{record.sourceDomain}</span>
           <span className={`shrink-0 font-medium ${getConfidenceColorClass(record.confidenceLevel)}`}>
             {record.confidenceLevel}
           </span>
@@ -93,23 +104,31 @@ function GalleryCard({
 
 export function GalleryView({
   records,
+  totalRecords,
+  failedCount,
   categories,
+  domains,
   query,
   category,
+  domain,
   language,
   status,
   method,
+  isBusy,
   onChangeQuery,
   onChangeCategory,
+  onChangeDomain,
   onChangeLanguage,
   onChangeStatus,
   onChangeMethod,
+  onRetryFailed,
   onSelectRecord,
   onGoToWorkbench,
 }: GalleryViewProps) {
   const hasActiveFilters =
     query.trim() !== '' ||
     category !== 'all' ||
+    domain !== 'all' ||
     language !== 'all' ||
     status !== 'all' ||
     method !== 'all';
@@ -117,6 +136,7 @@ export function GalleryView({
   const clearFilters = () => {
     onChangeQuery('');
     onChangeCategory('all');
+    onChangeDomain('all');
     onChangeLanguage('all');
     onChangeStatus('all');
     onChangeMethod('all');
@@ -130,25 +150,39 @@ export function GalleryView({
             Image Gallery
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
-            Showing {records.length} archive record{records.length === 1 ? '' : 's'} — click any image to inspect full metadata and paired TXT file.
+            Showing {records.length} of {totalRecords} archive record{totalRecords === 1 ? '' : 's'} — click any image to inspect full metadata and paired TXT file.
           </p>
         </div>
 
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="inline-flex items-center gap-1.5 self-start sm:self-auto text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline"
-          >
-            <X className="w-3.5 h-3.5" />
-            Clear filters
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+          {failedCount > 0 && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void onRetryFailed()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 dark:border-amber-800/80 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-40 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Retry Failed ({failedCount})
+            </button>
+          )}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline"
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Search & filter bar */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 p-4 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800">
-        <div className="md:col-span-4 relative">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-4 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800">
+        <div className="sm:col-span-2 lg:col-span-3 relative">
           <Search
             className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
@@ -159,7 +193,7 @@ export function GalleryView({
             aria-label="Search images and captions"
             value={query}
             onChange={(e) => onChangeQuery(e.target.value)}
-            placeholder="Search English or Arabic captions..."
+            placeholder="Search English or Arabic..."
             className="w-full pl-9 pr-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
           />
         </div>
@@ -168,7 +202,7 @@ export function GalleryView({
           aria-label="Filter by category"
           value={category}
           onChange={(e) => onChangeCategory(e.target.value)}
-          className="md:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="lg:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
         >
           <option value="all">All categories</option>
           {categories.map((cat) => (
@@ -179,14 +213,28 @@ export function GalleryView({
         </select>
 
         <select
+          aria-label="Filter by domain"
+          value={domain}
+          onChange={(e) => onChangeDomain(e.target.value)}
+          className="lg:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+        >
+          <option value="all">All domains</option>
+          {domains.map((dom) => (
+            <option key={dom} value={dom}>
+              {dom}
+            </option>
+          ))}
+        </select>
+
+        <select
           aria-label="Filter by language"
           value={language}
           onChange={(e) => onChangeLanguage(e.target.value)}
-          className="md:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="lg:col-span-1 px-2.5 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
         >
-          <option value="all">All languages</option>
-          <option value="en">English</option>
-          <option value="ar">Arabic (العربية)</option>
+          <option value="all">Lang</option>
+          <option value="en">EN</option>
+          <option value="ar">AR</option>
           <option value="mixed">Mixed</option>
         </select>
 
@@ -194,7 +242,7 @@ export function GalleryView({
           aria-label="Filter by extraction method"
           value={method}
           onChange={(e) => onChangeMethod(e.target.value)}
-          className="md:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="lg:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
         >
           <option value="all">All methods</option>
           <option value="figure_figcaption">Figure / Figcaption</option>
@@ -205,13 +253,14 @@ export function GalleryView({
           <option value="surrounding_paragraph">Paragraph</option>
           <option value="section_heading">Section Heading</option>
           <option value="page_title">Page Title</option>
+          <option value="none">None Found</option>
         </select>
 
         <select
           aria-label="Filter by download status"
           value={status}
           onChange={(e) => onChangeStatus(e.target.value)}
-          className="md:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="lg:col-span-2 px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-[#0a0f1a] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
         >
           <option value="all">All statuses</option>
           <option value="downloaded">Downloaded</option>
@@ -227,7 +276,7 @@ export function GalleryView({
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
             {hasActiveFilters
-              ? 'Try clearing your search term or relaxing the category and method filters.'
+              ? 'Try clearing your search term or relaxing the category, domain, and method filters.'
               : 'Run a crawl from the Workbench (or try the built-in English & Arabic sample site) to populate the gallery.'}
           </p>
           <button
