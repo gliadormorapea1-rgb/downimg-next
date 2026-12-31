@@ -22,3 +22,5 @@ class CrawlConfig:
     allowed_formats: List[str] = field(default_factory=lambda: list(DEFAULT_ALLOWED_FORMATS))
     include_icons_and_logos: bool = False
     request_timeout_seconds: int = 20
+    # Keep original response bytes; allow large full-resolution originals.
+    max_image_bytes: int = 100 * 1024 * 1024
