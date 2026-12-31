@@ -45,11 +45,11 @@ def _parse_blocklist(raw: str) -> set[str]:
         if not line or line.startswith(("#", "!")):
             continue
         parts = line.split()
-        if len(parts) > 1 and re.fullmatch(r"(?:0\\.0\\.0\\.0|127\\.0\\.0\\.1|::1)", parts[0]):
+        if len(parts) > 1 and re.fullmatch(r"(?:0\.0\.0\.0|127\.0\.0\.1|::1)", parts[0]):
             parts = parts[1:]
         for value in parts:
             value = value.strip().lower().rstrip(".")
-            if re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", value):
+            if re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value):
                 domains.add(value)
     return domains
 
@@ -57,6 +57,10 @@ def _parse_blocklist(raw: str) -> set[str]:
 def _load_blocklist() -> set[str]:
     global _BLOCKED_DOMAINS
     if _BLOCKED_DOMAINS is not None:
+        return _BLOCKED_DOMAINS
+    # Keep unit tests deterministic and fully offline.
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        _BLOCKED_DOMAINS = set()
         return _BLOCKED_DOMAINS
 
     cache = _cache_file()
