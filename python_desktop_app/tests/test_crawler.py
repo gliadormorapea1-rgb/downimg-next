@@ -237,3 +237,29 @@ def test_database_migrates_legacy_images_table_without_losing_rows(tmp_path: Pat
     assert row["retry_count"] == 0
     assert "updated_at" in row.keys()
     db.close()
+
+def test_responsive_image_extraction_prefers_largest_original_source():
+    html = """
+    <html><head><title>High resolution</title></head><body>
+      <picture>
+        <source srcset="/images/photo-640.webp 640w, /images/photo-2400.webp 2400w">
+        <img src="/thumb/photo-160.jpg"
+             srcset="/thumb/photo-320.jpg 320w, /images/photo-1600.jpg 1600w"
+             alt="Original photo">
+      </picture>
+    </body></html>
+    """
+    _, candidates, _ = extract_images_and_links(html, "https://example.org/gallery")
+    assert len(candidates) == 1
+    assert candidates[0]["image_url"] == "https://example.org/images/photo-2400.webp"
+
+
+def test_srcset_parser_handles_density_descriptors():
+    from extractors.image_extractor import pick_best_srcset
+
+    chosen = pick_best_srcset(
+        "/small.jpg 1x, /large.jpg 3x",
+        "https://example.org/page",
+    )
+    assert chosen == "https://example.org/large.jpg"
+
