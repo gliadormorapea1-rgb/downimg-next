@@ -1,7 +1,7 @@
 from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse, unquote
-import hashlib, mimetypes, os, re, time
+import hashlib, mimetypes, os, re, time, shutil
 import requests
 from .scanner import UA, validate_public_url
 
@@ -104,19 +104,21 @@ def download_video_page(url, root: Path, progress=None):
     try: import yt_dlp
     except ImportError as exc: raise RuntimeError("yt-dlp غير مثبت") from exc
     folder = Path(root) / "Videos"; folder.mkdir(parents=True, exist_ok=True)
+    has_ffmpeg = shutil.which("ffmpeg") is not None
     options = {
         "outtmpl": str(folder / "%(title).180B [%(id)s].%(ext)s"),
-        # Prefer the highest-resolution video and best audio; fall back to a
-        # single combined stream on systems where a separate merge is unavailable.
-        "format": "bestvideo*+bestaudio/best",
+        # Separate highest-quality video/audio streams need FFmpeg to merge.
+        # Without it, choose the best combined stream to avoid a broken download.
+        "format": "bestvideo*+bestaudio/best" if has_ffmpeg else "best",
         "format_sort": ["res", "fps", "br"],
         "format_sort_force": True,
-        "merge_output_format": "mkv",
         "noplaylist": True, "continuedl": True, "retries": 5,
         "fragment_retries": 10, "overwrites": False, "quiet": True,
         "no_warnings": True,
         "progress_hooks": [lambda data: progress(data) if progress else None],
     }
+    if has_ffmpeg:
+        options["merge_output_format"] = "mkv"
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)
 
