@@ -274,7 +274,17 @@ class ImageDatabase:
                     i.height AS height,
                     i.image_format AS format,
                     COALESCE(o.extraction_method, i.extraction_method) AS extraction_method,
-                    COALESCE(o.confidence_level, i.confidence_level) AS confidence
+                    COALESCE(o.confidence_level, i.confidence_level) AS confidence,
+                    i.source_license AS source_license,
+                    i.license_url AS license_url,
+                    i.exif_json AS exif_json,
+                    i.iptc_json AS iptc_json,
+                    i.metadata_json AS metadata_json,
+                    i.tags_json AS tags_json,
+                    i.visual_hash AS visual_hash,
+                    i.download_error AS download_error,
+                    i.retry_count AS retry_count,
+                    i.last_attempt_at AS last_attempt_at
                 FROM images i
                 LEFT JOIN occurrences o ON o.image_id = i.id
                 ORDER BY i.id ASC, o.id ASC
