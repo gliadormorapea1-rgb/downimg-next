@@ -263,3 +263,24 @@ def test_srcset_parser_handles_density_descriptors():
     )
     assert chosen == "https://example.org/large.jpg"
 
+def test_visual_hash_detects_identical_images_and_svg_is_skipped():
+    from io import BytesIO
+    from PIL import Image
+    from downloader.image_downloader import _compute_visual_hash
+
+    image = Image.new("RGB", (32, 24), "white")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    digest = _compute_visual_hash(buffer.getvalue())
+    assert len(digest) == 16
+    assert _compute_visual_hash(
+        b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+    ) == ""
+
+
+def test_visual_hash_distance_is_hamming_distance(tmp_path: Path):
+    db = ImageDatabase(tmp_path / "visual.db")
+    assert db.visual_hash_distance("0000000000000000", "0000000000000001") == 1
+    assert db.visual_hash_distance("0000000000000000", "00000000000000ff") == 8
+    db.close()
+
