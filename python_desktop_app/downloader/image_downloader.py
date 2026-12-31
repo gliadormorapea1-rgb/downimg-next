@@ -88,6 +88,8 @@ def _extract_embedded_metadata(data: bytes) -> Dict:
 
 def _compute_visual_hash(data: bytes) -> str:
     """Compute a dependency-free 64-bit difference hash for similarity review."""
+    if b"<svg" in data[:1024].lower():
+        return ""
     with Image.open(BytesIO(data)) as im:
         pixels = list(im.convert("L").resize((9, 8)).getdata())
     bits = []
