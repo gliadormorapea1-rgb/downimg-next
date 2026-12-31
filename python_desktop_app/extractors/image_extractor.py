@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup, Tag
 from extractors.caption_extractor import extract_caption_and_context
 
 IMAGE_EXT_RE = re.compile(r"\.(jpe?g|png|webp|gif|avif|svg|tiff?)(\?|#|$)", re.IGNORECASE)
-CSS_URL_RE = re.compile(r"url\(\s*['"]?([^'")]+)['"]?\s*\)", re.IGNORECASE)
+CSS_URL_RE = re.compile(r'url\(\s*["\']?([^"\')]+)["\']?\s*\)', re.IGNORECASE)
 ICON_RE = re.compile(r"(logo|icon|favicon|sprite|badge|social|pixel|spacer)", re.IGNORECASE)
 
 # Attributes commonly used by CMSs/CDNs for the original or largest image.
