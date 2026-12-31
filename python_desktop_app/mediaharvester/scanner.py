@@ -44,7 +44,7 @@ def _srcset_urls(value, base):
                 score=float(descriptor[:-1]) * (100000 if descriptor.endswith("w") else 1) if descriptor.endswith(("w","x")) else 0
             except ValueError: score=0
         candidates.append((score,urljoin(base,bits[0])))
-    return [max(candidates,key=lambda x:x[0])[1]] if candidates else []
+    return [url for _,url in sorted(candidates, key=lambda item:item[0], reverse=True)]
 
 def _sitemaps(root, session, limit=1500):
     p=urlparse(root); origin=f"{p.scheme}://{p.netloc}"
@@ -66,8 +66,21 @@ def _sitemaps(root, session, limit=1500):
 
 def _extract(html, base):
     soup=BeautifulSoup(html,"html.parser"); media=[]; links=[]
+    image_attrs=("data-full","data-original","data-zoom-image","data-hi-res-src",
+                 "data-large-file","data-src","data-lazy-src","src")
+    for el in soup.find_all("img"):
+        candidates=[]
+        for rank,attr in enumerate(image_attrs):
+            value=el.get(attr)
+            if value: candidates.append((len(image_attrs)-rank,urljoin(base,str(value).strip())))
+        for attr in ("data-original-srcset","data-lazy-srcset","data-srcset","srcset"):
+            values=_srcset_urls(el.get(attr),base)
+            for index,value in enumerate(values):
+                candidates.append((100+len(values)-index,value))
+        if candidates: media.append(max(candidates,key=lambda item:item[0])[1])
     for el in soup.find_all(True):
         tag=el.name.lower()
+        if tag=="img": continue
         for attr in ("src","data-src","data-original","data-lazy-src","data-url","data-file","poster","href","data"):
             value=el.get(attr)
             if not value: continue
@@ -75,11 +88,11 @@ def _extract(html, base):
             if tag=="a" and attr=="href": links.append(target)
             else: media.append(target)
         for attr in ("srcset","data-srcset","data-lazy-srcset","data-original-srcset"):
-            media.extend(_srcset_urls(el.get(attr),base))
+            media.extend(_srcset_urls(el.get(attr),base)[:1])
         style=el.get("style") or ""
-        media.extend(urljoin(base,x) for x in re.findall(r"url\(['\"]?(.*?)['\"]?\)",style,re.I))
+        media.extend(urljoin(base,x.strip().strip(chr(34)+chr(39))) for x in re.findall(r"url\((.*?)\)",style,re.I))
     for style in soup.find_all("style"):
-        media.extend(urljoin(base,x) for x in re.findall(r"url\(['\"]?(.*?)['\"]?\)",style.get_text(" "),re.I))
+        media.extend(urljoin(base,x.strip().strip(chr(34)+chr(39))) for x in re.findall(r"url\((.*?)\)",style.get_text(" "),re.I))
     for meta in soup.select('meta[property="og:image"],meta[name="twitter:image"],meta[property="twitter:image"]'):
         value=meta.get("content")
         if value: media.append(urljoin(base,value))
@@ -112,7 +125,7 @@ def _browser_extract(page,url,scroll_steps):
         if page.evaluate("document.documentElement.scrollHeight")==old: break
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
-def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8):
+def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None):
     if not validate_public_url(start_url): raise ValueError("الرابط غير صالح أو يشير إلى عنوان محلي/خاص.")
     session=requests.Session(); session.headers.update({"User-Agent":UA})
     root=urlparse(start_url); queue=deque([(start_url,0)]); visited=set(); found={}
@@ -123,6 +136,12 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     except Exception: robots.parse([])
     if include_sitemap: queue.extend((u,0) for u in _sitemaps(start_url,session))
     browser=None; context=None; page=None
+    def add_found(media_url,kind,page_url):
+        if kind not in selected: return
+        item={"url":media_url,"kind":kind,"page":page_url}
+        if media_url not in found:
+            found[media_url]=item
+            if on_discovered: on_discovered(item)
     if render_js:
         try:
             from playwright.sync_api import sync_playwright
@@ -139,13 +158,13 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             visited.add(url)
             if not robots.can_fetch(UA,url): continue
             if "video" in selected and is_video_page(url):
-                found.setdefault(url,{"url":url,"kind":"video","page":url})
+                add_found(url,"video",url)
             try:
                 response=session.get(url,timeout=25); response.raise_for_status()
             except requests.RequestException: continue
             direct=classify_url(response.url)
             if direct:
-                if direct in selected: found[response.url]={"url":response.url,"kind":direct,"page":url}
+                if direct in selected: add_found(response.url,direct,url)
                 continue
             ctype=response.headers.get("Content-Type","").lower()
             if "html" not in ctype and not response.text.lstrip().startswith("<"): continue
@@ -158,14 +177,14 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             for raw in media:
                 absolute=urljoin(response.url,raw); kind=classify_url(absolute)
                 if "video" in selected and is_video_page(absolute): kind="video"
-                if kind in selected: found.setdefault(absolute,{"url":absolute,"kind":kind,"page":url})
+                if kind in selected: add_found(absolute,kind,url)
             for raw in links:
                 absolute=urldefrag(urljoin(response.url,raw))[0]
                 kind=classify_url(absolute)
                 if kind in selected:
-                    found.setdefault(absolute,{"url":absolute,"kind":kind,"page":url})
+                    add_found(absolute,kind,url)
                 elif "video" in selected and is_video_page(absolute):
-                    found.setdefault(absolute,{"url":absolute,"kind":"video","page":url})
+                    add_found(absolute,"video",url)
                 elif depth<max_depth and urlparse(absolute).netloc.lower()==root.netloc.lower() and absolute not in visited:
                     queue.append((absolute,depth+1))
             if progress: progress(len(visited),len(found),url)
