@@ -40,7 +40,7 @@ if errorlevel 1 goto :error
 
 echo [5/7] Building MediaHarvester...
 if exist "dist\MediaHarvester" rmdir /s /q "dist\MediaHarvester"
-"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name MediaHarvester --distpath dist --workpath build\MediaHarvester --collect-all playwright --collect-all fitz --collect-all yt_dlp --collect-all requests --collect-all certifi mediaharvester_main.py
+"%PY%" -m PyInstaller --noconfirm --windowed --onedir --name MediaHarvester --distpath dist --workpath build\MediaHarvester --collect-all playwright --collect-all fitz --collect-all yt_dlp --collect-all requests --collect-all certifi mediaharvester_main.py
 if errorlevel 1 goto :error
 
 echo [6/7] Bundling Chromium with both applications...
