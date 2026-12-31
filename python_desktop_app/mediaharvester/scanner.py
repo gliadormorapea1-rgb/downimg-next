@@ -5,6 +5,7 @@ from urllib.robotparser import RobotFileParser
 import ipaddress, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
+from utils.site_policy import is_blocked_site
 
 UA = "MediaHarvester/1.1 (+respectful media collection)"
 IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",".tiff"}
@@ -142,7 +143,9 @@ def _browser_extract(page,url,scroll_steps):
         if page.evaluate("document.documentElement.scrollHeight")==old: break
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
-def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None):
+def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None,respect_robots=True):
+    if is_blocked_site(start_url):
+        raise ValueError("تم حظر الموقع لأنه مصنف ضمن مواقع المحتوى الإباحي.")
     if not validate_public_url(start_url):
         host=urlparse(start_url).hostname or "(unknown)"
         try:
@@ -157,9 +160,14 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         rr=session.get(f"{root.scheme}://{root.netloc}/robots.txt",timeout=8)
         robots.parse(rr.text.splitlines() if rr.ok else [])
     except Exception: robots.parse([])
-    if include_sitemap: queue.extend((u,0) for u in _sitemaps(start_url,session))
+    if respect_robots:
+        if include_sitemap:
+            queue.extend((u,0) for u in _sitemaps(start_url,session) if not is_blocked_site(u))
+    elif include_sitemap:
+        queue.extend((u,0) for u in _sitemaps(start_url,session) if not is_blocked_site(u))
     browser=None; context=None; page=None
     def add_found(media_url,kind,page_url):
+        if is_blocked_site(media_url) or is_blocked_site(page_url): return
         if kind not in selected: return
         item={"url":media_url,"kind":kind,"page":page_url}
         if media_url not in found:
@@ -169,6 +177,10 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         try:
             from playwright.sync_api import sync_playwright
             browser=sync_playwright().start(); context=browser.chromium.launch(headless=True); page=context.new_page(user_agent=UA)
+            def filter_browser_request(route):
+                if is_blocked_site(route.request.url): route.abort()
+                else: route.continue_()
+            page.route("**/*", filter_browser_request)
         except Exception:
             if browser:
                 try: browser.stop()
@@ -178,13 +190,15 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         while queue and len(visited)<max_pages:
             url,depth=queue.popleft(); url=urldefrag(url)[0]
             if url in visited or urlparse(url).netloc.lower()!=root.netloc.lower(): continue
+            if is_blocked_site(url): continue
             visited.add(url)
-            if not robots.can_fetch(UA,url): continue
+            if respect_robots and not robots.can_fetch(UA,url): continue
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
             try:
                 response=session.get(url,timeout=25); response.raise_for_status()
             except requests.RequestException: continue
+            if is_blocked_site(response.url): continue
             direct=classify_url(response.url)
             if direct:
                 if direct in selected: add_found(response.url,direct,url)
@@ -198,11 +212,14 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     media.extend(dynamic_media); links.extend(dynamic_links)
                 except Exception: pass
             for raw in media:
-                absolute=urljoin(response.url,raw); kind=classify_url(absolute)
+                absolute=urljoin(response.url,raw)
+                if is_blocked_site(absolute): continue
+                kind=classify_url(absolute)
                 if "video" in selected and is_video_page(absolute): kind="video"
                 if kind in selected: add_found(absolute,kind,url)
             for raw in links:
                 absolute=urldefrag(urljoin(response.url,raw))[0]
+                if is_blocked_site(absolute): continue
                 kind=classify_url(absolute)
                 if kind in selected:
                     add_found(absolute,kind,url)
