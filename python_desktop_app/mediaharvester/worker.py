@@ -8,17 +8,19 @@ from .scanner import scan_site, is_video_page
 from .db import Store
 from .downloader import download_file, download_video_page
 from utils.ai_dataset import register_image
+from utils.site_policy import is_blocked_site
 
 class CrawlWorker(QObject):
     log=Signal(str); progress=Signal(int,int); download_progress=Signal(int,int,str)
     pdf_candidates=Signal(object); finished=Signal()
     def __init__(self, urls, kinds, output, max_pages=100, depth=2, sitemap=True,
-                 render_js=True, scroll_steps=8, selected_items=None, image_max_mb=512, video_quality="best"):
+                 render_js=True, scroll_steps=8, selected_items=None, image_max_mb=512, video_quality="best", respect_robots=True):
         super().__init__()
         self.urls=list(urls) if not isinstance(urls,str) else [urls]
         self.kinds=set(kinds); self.output=Path(output); self.max_pages=max_pages; self.depth=depth
         self.sitemap=sitemap; self.render_js=render_js; self.scroll_steps=scroll_steps
         self.image_max_bytes=max(1,int(image_max_mb))*1024*1024; self.video_quality=video_quality
+        self.respect_robots=bool(respect_robots)
         self.selected_items=list(selected_items) if selected_items is not None else None
         self.stop_requested=False
         self.store=Store(self.output/".mediaharvester"/"queue.sqlite3")
@@ -26,6 +28,8 @@ class CrawlWorker(QObject):
     def _download_one(self,job):
         name=job["url"].rsplit("/",1)[-1] or job["url"]
         try:
+            if is_blocked_site(job.get("url", "")):
+                raise ValueError("تم منع التنزيل من موقع مصنف ضمن مواقع المحتوى الإباحي.")
             if job["kind"]=="video" and is_video_page(job["url"]):
                 def hook(data):
                     if data.get("status")=="downloading":
@@ -98,7 +102,7 @@ class CrawlWorker(QObject):
                             url,self.kinds,self.max_pages,self.depth,self.sitemap,
                             progress=lambda p,n,u:self.progress.emit(p,n),
                             render_js=self.render_js,scroll_steps=self.scroll_steps,
-                            on_discovered=on_discovered
+                            on_discovered=on_discovered,respect_robots=self.respect_robots
                         )
                         for item in items: discovered.setdefault(item["url"],item)
                         self.log.emit(f"تم حصر {len(items)} رابطًا في الموقع.")
