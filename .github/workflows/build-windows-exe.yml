@@ -8,6 +8,12 @@ on:
     paths:
       - "python_desktop_app/**"
       - ".github/workflows/build-windows-exe.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "python_desktop_app/**"
+      - ".github/workflows/build-windows-exe.yml"
 
 permissions:
   contents: read
