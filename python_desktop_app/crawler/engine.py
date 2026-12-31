@@ -316,10 +316,24 @@ class WebsiteCrawler:
                     timeout=self.config.request_timeout_seconds * 1000,
                 )
                 try:
-                    await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                    await page.wait_for_timeout(1200)
-                except Exception:
-                    pass
+                    # Trigger lazy-loaded images and bounded infinite-scroll feeds.
+                    previous_height = 0
+                    stable_rounds = 0
+                    scroll_limit = max(1, min(int(self.config.max_scrolls), 12))
+                    for _ in range(scroll_limit):
+                        height = await page.evaluate("document.body.scrollHeight")
+                        await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        await page.wait_for_timeout(max(100, int(self.config.scroll_pause_ms)))
+                        new_height = await page.evaluate("document.body.scrollHeight")
+                        if new_height <= height or new_height == previous_height:
+                            stable_rounds += 1
+                        else:
+                            stable_rounds = 0
+                        previous_height = new_height
+                        if stable_rounds >= 2:
+                            break
+                except Exception as exc:
+                    self._emit_log("warning", f"Lazy-load scrolling ended early: {exc}")
                 return await page.content()
             except Exception as exc:
                 self._emit_log("warning", f"Playwright fetch failed ({exc}); retrying with HTTP fetch.")
