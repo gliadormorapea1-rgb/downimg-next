@@ -35,7 +35,7 @@ def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle("MediaHarvester — Images, PDFs & Videos"); self.resize(1120,800)
-        self.output=Path.home()/"Downloads"/"MediaHarvester"; self.thread=None; self.worker=None
+        self.output=Path.home()/"Downloads"/"MediaHarvester"; self.index_source_root=self.output; self.thread=None; self.worker=None
         self.pdf_candidates=[]; self.pdf_download_mode=False
         tabs=QTabWidget(); self.setCentralWidget(tabs); home=QWidget(); v=QVBoxLayout(home)
         v.addWidget(QLabel("أضف عدة مواقع — رابط واحد في كل سطر"))
@@ -85,9 +85,12 @@ class MainWindow(QMainWindow):
         self.pdf_add_files=QPushButton("اختيار ملفات PDF"); self.pdf_add_files.clicked.connect(self.choose_pdfs_for_extraction)
         self.pdf_clear_files=QPushButton("مسح القائمة"); self.pdf_clear_files.clicked.connect(self.pdf_extract_list.clear)
         self.pdf_extract_start=QPushButton("استخراج الصور إلى AI Dataset"); self.pdf_extract_start.clicked.connect(self.start_pdf_extraction)
-        self.index_existing_btn=QPushButton("فهرسة التنزيلات القديمة دون إعادة تنزيل"); self.index_existing_btn.clicked.connect(self.index_existing_files)
-        for b in (self.pdf_add_files,self.pdf_clear_files,self.pdf_extract_start,self.index_existing_btn): extract_buttons.addWidget(b)
+        self.index_source_btn=QPushButton("اختيار مجلد المكتبة القديمة"); self.index_source_btn.clicked.connect(self.choose_index_source)
+        self.index_existing_btn=QPushButton("فهرسة الملفات الموجودة دون إعادة تنزيل"); self.index_existing_btn.clicked.connect(self.index_existing_files)
+        for b in (self.pdf_add_files,self.pdf_clear_files,self.pdf_extract_start,self.index_source_btn,self.index_existing_btn): extract_buttons.addWidget(b)
         ev.addLayout(extract_buttons)
+        self.index_source_label=QLabel(f"مصدر الفهرسة: {self.index_source_root}")
+        ev.addWidget(self.index_source_label)
         ev.addWidget(QLabel("المخرجات: AI_Dataset/images + metadata + manifest.jsonl"))
         tabs.addTab(extract_tab,"استخراج صور PDF لـ AI")
         library=QWidget(); lv=QVBoxLayout(library); self.table=QTableWidget(0,6)
@@ -150,12 +153,18 @@ class MainWindow(QMainWindow):
         selected=self.selected_pdf_items()
         if not selected: return
         self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected),True)
+    def choose_index_source(self):
+        path=QFileDialog.getExistingDirectory(self,"اختيار مجلد المكتبة القديمة",str(self.index_source_root))
+        if path:
+            self.index_source_root=Path(path)
+            self.index_source_label.setText(f"مصدر الفهرسة: {self.index_source_root}")
+
     def index_existing_files(self):
         if getattr(self,"index_existing_thread",None) and self.index_existing_thread.isRunning():
             return
         self.index_existing_btn.setEnabled(False)
         self.index_existing_thread=QThread(self)
-        self.index_existing_worker=IndexExistingWorker(self.output,self.output/"AI_Dataset")
+        self.index_existing_worker=IndexExistingWorker(self.index_source_root,self.output/"AI_Dataset")
         self.index_existing_worker.moveToThread(self.index_existing_thread)
         self.index_existing_thread.started.connect(self.index_existing_worker.run)
         self.index_existing_worker.log.connect(self.log.addItem)
