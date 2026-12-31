@@ -1,5 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
+from urllib.parse import urlparse
 from queue import Queue
 from threading import Thread
 from PySide6.QtCore import QObject, Signal
@@ -96,6 +97,10 @@ class CrawlWorker(QObject):
                         )
                         for item in items: discovered.setdefault(item["url"],item)
                         self.log.emit(f"تم حصر {len(items)} رابطًا في الموقع.")
+                        host=(urlparse(url).hostname or "").lower()
+                        if host=="scribd.com" or host.endswith(".scribd.com"):
+                            if not items:
+                                self.log.emit("لم يعثر الفحص على ملفات عامة قابلة للتنزيل من Scribd. قد يكون المستند خلف تسجيل دخول أو اشتراك أو حماية؛ لن يحاول البرنامج تجاوز هذه القيود.")
                 finally:
                     download_queue.put(None)
                     download_queue.join()
