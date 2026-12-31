@@ -57,9 +57,10 @@ class MainWindow(QMainWindow):
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
         self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
         self.respect_robots=QCheckBox("احترام تعليمات robots.txt"); self.respect_robots.setChecked(True)
+        self.adult_block=QCheckBox("حظر مواقع المحتوى الإباحي — إجباري"); self.adult_block.setChecked(True); self.adult_block.setEnabled(False)
         self.image_max_mb=QSpinBox(); self.image_max_mb.setRange(1,20480); self.image_max_mb.setValue(512); self.image_max_mb.setSuffix(" MB")
         self.video_quality=QComboBox(); self.video_quality.addItem("أعلى جودة متاحة (مع دمج الصوت)", "best"); self.video_quality.addItem("أفضل جودة متوافقة بدون دمج", "compatible")
-        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js),("",self.respect_robots),("أقصى حجم للصورة",self.image_max_mb),("جودة الفيديو",self.video_quality)):
+        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js),("",self.respect_robots),("",self.adult_block),("أقصى حجم للصورة",self.image_max_mb),("جودة الفيديو",self.video_quality)):
             if label: opts.addWidget(QLabel(label))
             opts.addWidget(widget)
         v.addLayout(opts)
