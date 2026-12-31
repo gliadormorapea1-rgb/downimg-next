@@ -9,6 +9,11 @@ FOLDERS = {"image":"Images","pdf":"PDFs","video":"Videos"}
 STREAM_MANIFEST_EXTS = {".m3u8", ".mpd"}
 
 
+def is_stream_manifest_url(url):
+    """Return True for HLS/DASH manifests, which must be assembled as media."""
+    return Path(urlparse(url).path).suffix.lower() in STREAM_MANIFEST_EXTS
+
+
 def safe_name(url, content_type=None):
     name = Path(unquote(urlparse(url).path)).name or "download"
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "download"
@@ -32,7 +37,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
 
     # An HLS/DASH URL is a playlist/manifest, not the actual video file.
     # Downloading it with requests saves only a tiny text document.
-    if kind == "video" and Path(urlparse(url).path).suffix.lower() in STREAM_MANIFEST_EXTS:
+    if kind == "video" and is_stream_manifest_url(url):
         def manifest_progress(data):
             if progress and data.get("status") == "downloading":
                 done = int(data.get("downloaded_bytes") or 0)
