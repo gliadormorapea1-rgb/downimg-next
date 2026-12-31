@@ -122,7 +122,7 @@ class ImageDownloader:
         if not ok:
             return "failed", {"error": err, "url": url}
 
-        data = await self._fetch_bytes(session, url)
+        data = await self._fetch_bytes(session, url, candidate.get("source_webpage_url"))
         if data is None:
             return "failed", {"error": "Download failed after retries", "url": url}
 
@@ -192,11 +192,12 @@ class ImageDownloader:
         )
         return "downloaded", record
 
-    async def _fetch_bytes(self, session: aiohttp.ClientSession, url: str) -> Optional[bytes]:
+    async def _fetch_bytes(self, session: aiohttp.ClientSession, url: str, referer: Optional[str] = None) -> Optional[bytes]:
         timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
         for attempt in range(3):
             try:
-                async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
+                headers = {"Referer": referer} if referer else None
+                async with session.get(url, timeout=timeout, allow_redirects=True, headers=headers) as resp:
                     if resp.status != 200:
                         await asyncio.sleep(0.4 * (2 ** attempt))
                         continue
@@ -205,11 +206,17 @@ class ImageDownloader:
                         return None
                     chunks = []
                     total = 0
+                    max_bytes = max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024)))
+                    expected = resp.content_length
+                    if expected is not None and expected > max_bytes:
+                        return None
                     async for chunk in resp.content.iter_chunked(65536):
                         total += len(chunk)
-                        if total > max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024))):
+                        if total > max_bytes:
                             return None
                         chunks.append(chunk)
+                    if expected is not None and total != expected:
+                        raise IOError(f"Incomplete image response: {total}/{expected} bytes")
                     return b"".join(chunks)
             except Exception:
                 await asyncio.sleep(0.4 * (2 ** attempt))
