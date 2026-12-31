@@ -51,6 +51,8 @@ python main.py
 python mediaharvester_main.py
 ```
 
+Note: PyInstaller messages such as `Analyzing hidden import` and `Processing standard module hook` are build-time analysis, not downloads. The revised builder avoids forcing a clean analysis and reuses the existing work cache. Keep the existing `.venv` and `playwright-browsers` folders when updating the source tree; do not delete them.
+
 ## AI Dataset output
 
 MediaHarvester writes to `<output>/AI_Dataset/`:
