@@ -33,12 +33,22 @@ if errorlevel 1 (echo [ERROR] Install Python 3.11 x64 and enable the Python Laun
 if not exist ".venv\Scripts\python.exe" py -3.11 -m venv .venv
 if errorlevel 1 exit /b 1
 set "PY=%CD%\.venv\Scripts\python.exe"
-"%PY%" -m pip install -r requirements.txt
-if errorlevel 1 exit /b 1
+"%PY%" -c "import PySide6, playwright, aiohttp, aiofiles, bs4, lxml, PIL, openpyxl, fitz, requests, yt_dlp" >nul 2>nul
+if errorlevel 1 (
+  echo [INFO] Installing missing Python packages...
+  "%PY%" -m pip install -r requirements.txt
+  if errorlevel 1 exit /b 1
+) else (
+  echo [OK] Reusing the existing Python packages.
+)
 set "PLAYWRIGHT_BROWSERS_PATH=%CD%\playwright-browsers"
-if not exist "%PLAYWRIGHT_BROWSERS_PATH%" (
+if not exist "%PLAYWRIGHT_BROWSERS_PATH%" mkdir "%PLAYWRIGHT_BROWSERS_PATH%"
+dir /b "%PLAYWRIGHT_BROWSERS_PATH%\chromium-*" >nul 2>nul
+if errorlevel 1 (
   "%PY%" -m playwright install chromium
   if errorlevel 1 echo [WARNING] Chromium install failed; JavaScript scanning may be unavailable.
+) else (
+  echo [OK] Reusing the existing Chromium browser.
 )
 exit /b 0
 :after

@@ -10,6 +10,7 @@ from PIL import ExifTags, Image
 from database.db import ImageDatabase
 from utils.config import CrawlConfig
 from utils.security import safe_join, sanitize_filename_segment, validate_public_url
+from utils.ai_dataset import register_image
 
 
 
@@ -181,6 +182,14 @@ class ImageDownloader:
         }
         txt_path.write_text(format_metadata_txt(record), encoding="utf-8")
         self.db.insert_image(record)
+        register_image(
+            img_path, Path(self.config.output_dir) / "AI_Dataset",
+            source_url=candidate.get("image_url", ""),
+            source_page=candidate.get("source_webpage_url", ""),
+            source_type="website_crawler",
+            extra={"caption": candidate.get("caption", ""), "description": candidate.get("description", ""),
+                   "extraction_method": candidate.get("extraction_method", "")},
+        )
         return "downloaded", record
 
     async def _fetch_bytes(self, session: aiohttp.ClientSession, url: str) -> Optional[bytes]:

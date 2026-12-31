@@ -4,6 +4,7 @@ from PySide6.QtCore import QObject, Signal
 from .scanner import scan_site, is_video_page
 from .db import Store
 from .downloader import download_file, download_video_page
+from utils.ai_dataset import register_image
 
 class CrawlWorker(QObject):
     log=Signal(str); progress=Signal(int,int); download_progress=Signal(int,int,str)
@@ -58,6 +59,9 @@ class CrawlWorker(QObject):
                         path,digest,size=download_file(job["url"],job["kind"],self.output,
                             progress=lambda done,total:self.download_progress.emit(done,int(total or 0),name))
                     self.store.finish(job["id"],path,digest,size)
+                    if job["kind"] == "image":
+                        register_image(path, self.output / "AI_Dataset", source_url=job["url"],
+                                       source_page=job.get("page") or "", source_type="mediaharvester")
                     self.download_progress.emit(size,size,path.name)
                     self.log.emit(f"اكتمل: {path.name} ({size:,} bytes)")
                 except Exception as exc:
@@ -77,3 +81,78 @@ class CrawlWorker(QObject):
             self.log.emit("حالة قاعدة البيانات: "+str(self.store.counts()))
         except Exception as exc: self.log.emit(f"خطأ عام: {type(exc).__name__}: {exc}")
         finally: self.finished.emit()
+
+
+class PdfExtractWorker(QObject):
+    """Background PDF-to-dataset extraction; does not alter or delete source PDFs."""
+    log = Signal(str)
+    finished = Signal()
+
+    def __init__(self, pdf_paths, dataset_root):
+        super().__init__()
+        self.pdf_paths = [Path(p) for p in pdf_paths]
+        self.dataset_root = Path(dataset_root)
+
+    def run(self):
+        try:
+            from .pdf_dataset import extract_pdf_images
+            total_extracted = total_skipped = 0
+            for pdf_path in self.pdf_paths:
+                self.log.emit(f"بدء استخراج الصور من: {pdf_path.name}")
+                result = extract_pdf_images(pdf_path, self.dataset_root, progress=self.log.emit)
+                total_extracted += result["extracted"]
+                total_skipped += result["skipped"]
+                self.log.emit(
+                    f"انتهى {pdf_path.name}: صور مضافة {result['extracted']}، "
+                    f"عناصر متخطاة {result['skipped']}."
+                )
+            self.log.emit(
+                f"اكتملت معالجة {len(self.pdf_paths)} PDF — "
+                f"صور مستخرجة: {total_extracted}، متخطاة: {total_skipped}."
+            )
+            self.log.emit(f"ملف البيانات: {self.dataset_root / 'manifest.jsonl'}")
+        except Exception as exc:
+            self.log.emit(f"خطأ استخراج PDF: {type(exc).__name__}: {exc}")
+        finally:
+            self.finished.emit()
+
+
+class IndexExistingWorker(QObject):
+    """Prepare files already downloaded locally; never fetches them again."""
+    log = Signal(str)
+    finished = Signal()
+
+    def __init__(self, source_root, dataset_root):
+        super().__init__()
+        self.source_root = Path(source_root)
+        self.dataset_root = Path(dataset_root)
+
+    def run(self):
+        try:
+            from utils.ai_dataset import register_image
+            from .pdf_dataset import extract_pdf_images
+            image_exts = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+            image_count = pdf_count = 0
+            images_root = self.source_root / "Images"
+            pdfs_root = self.source_root / "PDFs"
+            if images_root.is_dir():
+                for path in images_root.rglob("*"):
+                    if path.is_file() and path.suffix.lower() in image_exts:
+                        sidecar = path.with_suffix(".txt")
+                        caption = sidecar.read_text(encoding="utf-8", errors="replace") if sidecar.exists() else ""
+                        register_image(path, self.dataset_root, source_type="existing_local_library",
+                                       extra={"caption": caption, "extraction_method": "existing_download"})
+                        image_count += 1
+            if pdfs_root.is_dir():
+                for path in pdfs_root.rglob("*.pdf"):
+                    result = extract_pdf_images(path, self.dataset_root, progress=self.log.emit)
+                    pdf_count += result["extracted"]
+            self.log.emit(
+                f"فهرسة الملفات المحلية انتهت دون إعادة تنزيل: "
+                f"{image_count} صورة موجودة + {pdf_count} صورة مستخرجة من ملفات PDF."
+            )
+            self.log.emit(f"ملف البيانات: {self.dataset_root / 'manifest.jsonl'}")
+        except Exception as exc:
+            self.log.emit(f"خطأ فهرسة الملفات الموجودة: {type(exc).__name__}: {exc}")
+        finally:
+            self.finished.emit()

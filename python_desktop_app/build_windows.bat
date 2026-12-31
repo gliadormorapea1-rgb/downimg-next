@@ -12,27 +12,35 @@ if not exist ".venv\Scripts\python.exe" py -3.11 -m venv .venv
 if errorlevel 1 goto :error
 set "PY=%CD%\.venv\Scripts\python.exe"
 
-echo [1/7] Updating pip...
-"%PY%" -m pip install --upgrade pip
-if errorlevel 1 goto :error
+echo [1/7] Checking the existing Python environment...
+"%PY%" -c "import PySide6, playwright, aiohttp, aiofiles, bs4, lxml, PIL, openpyxl, fitz, requests, yt_dlp" >nul 2>nul
+if errorlevel 1 (
+  echo [INFO] A required package is missing; installing only missing requirements...
+  "%PY%" -m pip install -r requirements.txt
+  if errorlevel 1 goto :error
+) else (
+  echo [OK] Required packages already exist. Skipping pip downloads.
+)
 
-echo [2/7] Installing combined requirements...
-"%PY%" -m pip install -r requirements.txt
-if errorlevel 1 goto :error
-
-echo [3/7] Installing Playwright Chromium...
+echo [2/7] Checking Playwright Chromium cache...
 set "PLAYWRIGHT_BROWSERS_PATH=%CD%\playwright-browsers"
-"%PY%" -m playwright install chromium
-if errorlevel 1 goto :error
+if not exist "%PLAYWRIGHT_BROWSERS_PATH%" mkdir "%PLAYWRIGHT_BROWSERS_PATH%"
+dir /b "%PLAYWRIGHT_BROWSERS_PATH%\chromium-*" >nul 2>nul
+if errorlevel 1 (
+  "%PY%" -m playwright install chromium
+  if errorlevel 1 goto :error
+) else (
+  echo [OK] Chromium is already installed. Skipping browser download.
+)
 
 echo [4/7] Building DownimgNext...
 if exist "dist\DownimgNext" rmdir /s /q "dist\DownimgNext"
-"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name DownimgNext --distpath dist --workpath build\DownimgNext --collect-all PySide6 --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all certifi main.py
+"%PY%" -m PyInstaller --noconfirm --windowed --onedir --name DownimgNext --distpath dist --workpath build\DownimgNext --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all certifi main.py
 if errorlevel 1 goto :error
 
 echo [5/7] Building MediaHarvester...
 if exist "dist\MediaHarvester" rmdir /s /q "dist\MediaHarvester"
-"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name MediaHarvester --distpath dist --workpath build\MediaHarvester --collect-all PySide6 --collect-all playwright --collect-all yt_dlp --collect-all requests --collect-all certifi mediaharvester_main.py
+"%PY%" -m PyInstaller --noconfirm --windowed --onedir --name MediaHarvester --distpath dist --workpath build\MediaHarvester --collect-all playwright --collect-all fitz --collect-all yt_dlp --collect-all requests --collect-all certifi mediaharvester_main.py
 if errorlevel 1 goto :error
 
 echo [6/7] Bundling Chromium with both applications...
