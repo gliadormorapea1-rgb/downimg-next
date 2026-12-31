@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
@@ -139,14 +140,20 @@ class MainWindow(QMainWindow):
         # Tab 3: Searchable Database
         db_tab = QWidget()
         db_layout = QVBoxLayout(db_tab)
+        search_row = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search Arabic or English captions, titles, filenames...")
+        self.search_input.setPlaceholderText("Search Arabic or English captions, titles, filenames, tags...")
         self.search_input.textChanged.connect(self._refresh_table)
+        self.category_filter = QComboBox()
+        self.category_filter.addItem("All categories")
+        self.category_filter.currentTextChanged.connect(self._refresh_table)
+        search_row.addWidget(self.search_input, 3)
+        search_row.addWidget(self.category_filter, 1)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
             ["ID", "Filename", "Caption", "Page Title", "Website", "Method", "Confidence"]
         )
-        db_layout.addWidget(self.search_input)
+        db_layout.addLayout(search_row)
         db_layout.addWidget(self.table)
         self.tabs.addTab(db_tab, "Searchable Database")
 
@@ -262,7 +269,20 @@ class MainWindow(QMainWindow):
         self.gallery_cards += 1
 
     def _refresh_table(self) -> None:
-        rows = self.db.search_images(self.search_input.text())
+        if hasattr(self, "category_filter"):
+            selected = self.category_filter.currentText()
+            category = "" if selected == "All categories" else selected
+            current = self.category_filter.currentText()
+            categories = ["All categories"] + self.db.list_categories()
+            if [self.category_filter.itemText(i) for i in range(self.category_filter.count())] != categories:
+                self.category_filter.blockSignals(True)
+                self.category_filter.clear()
+                self.category_filter.addItems(categories)
+                self.category_filter.setCurrentText(current if current in categories else "All categories")
+                self.category_filter.blockSignals(False)
+            rows = self.db.search_images(self.search_input.text(), category=category)
+        else:
+            rows = self.db.search_images(self.search_input.text())
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             for col, key in enumerate(
