@@ -115,3 +115,44 @@ class PdfExtractWorker(QObject):
             self.log.emit(f"خطأ استخراج PDF: {type(exc).__name__}: {exc}")
         finally:
             self.finished.emit()
+
+
+class IndexExistingWorker(QObject):
+    """Prepare files already downloaded locally; never fetches them again."""
+    log = Signal(str)
+    finished = Signal()
+
+    def __init__(self, source_root, dataset_root):
+        super().__init__()
+        self.source_root = Path(source_root)
+        self.dataset_root = Path(dataset_root)
+
+    def run(self):
+        try:
+            from utils.ai_dataset import register_image
+            from .pdf_dataset import extract_pdf_images
+            image_exts = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+            image_count = pdf_count = 0
+            images_root = self.source_root / "Images"
+            pdfs_root = self.source_root / "PDFs"
+            if images_root.is_dir():
+                for path in images_root.rglob("*"):
+                    if path.is_file() and path.suffix.lower() in image_exts:
+                        sidecar = path.with_suffix(".txt")
+                        caption = sidecar.read_text(encoding="utf-8", errors="replace") if sidecar.exists() else ""
+                        register_image(path, self.dataset_root, source_type="existing_local_library",
+                                       extra={"caption": caption, "extraction_method": "existing_download"})
+                        image_count += 1
+            if pdfs_root.is_dir():
+                for path in pdfs_root.rglob("*.pdf"):
+                    result = extract_pdf_images(path, self.dataset_root, progress=self.log.emit)
+                    pdf_count += result["extracted"]
+            self.log.emit(
+                f"فهرسة الملفات المحلية انتهت دون إعادة تنزيل: "
+                f"{image_count} صورة موجودة + {pdf_count} صورة مستخرجة من ملفات PDF."
+            )
+            self.log.emit(f"ملف البيانات: {self.dataset_root / 'manifest.jsonl'}")
+        except Exception as exc:
+            self.log.emit(f"خطأ فهرسة الملفات الموجودة: {type(exc).__name__}: {exc}")
+        finally:
+            self.finished.emit()
