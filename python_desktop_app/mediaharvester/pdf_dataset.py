@@ -42,6 +42,27 @@ def extract_pdf_images(
                         temp_path.write_bytes(image_data["image"])
                         rects = page.get_image_rects(xref)
                         bbox = [round(v, 2) for v in rects[0]] if rects else None
+
+                        nearby_text = ""
+                        if bbox:
+                            image_rect = fitz.Rect(bbox)
+                            ranked = []
+                            for block in page.get_text("blocks"):
+                                if len(block) < 5 or not str(block[4]).strip():
+                                    continue
+                                block_rect = fitz.Rect(block[:4])
+                                distance = min(
+                                    abs(block_rect.y0 - image_rect.y1),
+                                    abs(image_rect.y0 - block_rect.y1),
+                                    abs(block_rect.x0 - image_rect.x1),
+                                    abs(image_rect.x0 - block_rect.x1),
+                                )
+                                if block_rect.intersects(image_rect):
+                                    distance = 0
+                                if distance <= 180:
+                                    ranked.append((distance, str(block[4]).strip()))
+                            nearby_text = "\n".join(text for _, text in sorted(ranked)[:5])[:2000]
+
                         register_image(
                             temp_path,
                             dataset_root,
@@ -53,7 +74,8 @@ def extract_pdf_images(
                                     "filename": pdf_path.name,
                                     "page_number": page_index,
                                     "xref": xref,
-                                    "bbox_points": bbox,\n                                    "nearby_text": nearby_text,
+                                    "bbox_points": bbox,
+                                    "nearby_text": nearby_text,
                                 },
                                 "extraction_method": "embedded_raster",
                             },
