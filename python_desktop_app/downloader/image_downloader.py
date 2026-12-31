@@ -86,6 +86,21 @@ def _extract_embedded_metadata(data: bytes) -> Dict:
         return {"exif": exif_data, "iptc": {}, "metadata": metadata}
 
 
+def _compute_visual_hash(data: bytes) -> str:
+    """Compute a dependency-free 64-bit difference hash for similarity review."""
+    with Image.open(BytesIO(data)) as im:
+        pixels = list(im.convert("L").resize((9, 8)).getdata())
+    bits = []
+    for y in range(8):
+        row = y * 9
+        for x in range(8):
+            bits.append(1 if pixels[row + x] > pixels[row + x + 1] else 0)
+    value = 0
+    for bit in bits:
+        value = (value << 1) | bit
+    return f"{value:016x}"
+
+
 class ImageDownloader:
     def __init__(self, config: CrawlConfig, db: ImageDatabase, images_dir: Path):
         self.config = config
@@ -124,6 +139,7 @@ class ImageDownloader:
 
         img_hash = hashlib.sha256(data).hexdigest()
         embedded = _extract_embedded_metadata(data)
+        visual_hash = _compute_visual_hash(data)
         existing = self.db.find_by_hash(img_hash)
         if existing:
             self.db.add_occurrence(int(existing["id"]), candidate)
@@ -150,6 +166,7 @@ class ImageDownloader:
             "txt_file_path": f"Images/{category}/{txt_filename}",
             "category": category,
             "image_hash": img_hash,
+            "visual_hash": visual_hash,
             "width": width,
             "height": height,
             "file_size": len(data),
