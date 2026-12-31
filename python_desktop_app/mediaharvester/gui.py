@@ -18,7 +18,7 @@ def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
         if not value:
             continue
         markdown_links = re.findall(r"!?\\[[^\\]]*\\]\\((https?://[^\\s)]+)(?:\\s+[^)]*)?\\)", value)
-        candidates = markdown_links or re.findall(r"https?://[^\\s<>\\\"']+", value)
+        candidates = markdown_links or re.findall(r"https?://[^\\s<>\"']+", value)
         if not candidates:
             invalid.append(value)
             continue
@@ -29,7 +29,6 @@ def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
                 urls.append(candidate)
             else:
                 invalid.append(candidate)
-    # Preserve order while removing duplicate URLs.
     return list(dict.fromkeys(urls)), invalid
 
 
