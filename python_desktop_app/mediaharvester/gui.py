@@ -6,7 +6,7 @@ from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QTextEdit,QPushButton,
     QCheckBox,QListWidget,QLabel,QFileDialog,QMessageBox,QSpinBox,QGroupBox,QTableWidget,QTableWidgetItem,
     QTabWidget,QHeaderView,QProgressBar,QLineEdit)
-from .worker import CrawlWorker, PdfExtractWorker
+from .worker import CrawlWorker, PdfExtractWorker, IndexExistingWorker
 from .db import Store
 
 def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
@@ -85,7 +85,8 @@ class MainWindow(QMainWindow):
         self.pdf_add_files=QPushButton("اختيار ملفات PDF"); self.pdf_add_files.clicked.connect(self.choose_pdfs_for_extraction)
         self.pdf_clear_files=QPushButton("مسح القائمة"); self.pdf_clear_files.clicked.connect(self.pdf_extract_list.clear)
         self.pdf_extract_start=QPushButton("استخراج الصور إلى AI Dataset"); self.pdf_extract_start.clicked.connect(self.start_pdf_extraction)
-        for b in (self.pdf_add_files,self.pdf_clear_files,self.pdf_extract_start): extract_buttons.addWidget(b)
+        self.index_existing_btn=QPushButton("فهرسة التنزيلات القديمة دون إعادة تنزيل"); self.index_existing_btn.clicked.connect(self.index_existing_files)
+        for b in (self.pdf_add_files,self.pdf_clear_files,self.pdf_extract_start,self.index_existing_btn): extract_buttons.addWidget(b)
         ev.addLayout(extract_buttons)
         ev.addWidget(QLabel("المخرجات: AI_Dataset/images + metadata + manifest.jsonl"))
         tabs.addTab(extract_tab,"استخراج صور PDF لـ AI")
@@ -149,6 +150,25 @@ class MainWindow(QMainWindow):
         selected=self.selected_pdf_items()
         if not selected: return
         self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected),True)
+    def index_existing_files(self):
+        if getattr(self,"index_existing_thread",None) and self.index_existing_thread.isRunning():
+            return
+        self.index_existing_btn.setEnabled(False)
+        self.index_existing_thread=QThread(self)
+        self.index_existing_worker=IndexExistingWorker(self.output,self.output/"AI_Dataset")
+        self.index_existing_worker.moveToThread(self.index_existing_thread)
+        self.index_existing_thread.started.connect(self.index_existing_worker.run)
+        self.index_existing_worker.log.connect(self.log.addItem)
+        self.index_existing_worker.finished.connect(self.index_existing_thread.quit)
+        self.index_existing_worker.finished.connect(self.index_existing_worker.deleteLater)
+        self.index_existing_thread.finished.connect(self.index_existing_thread.deleteLater)
+        self.index_existing_thread.finished.connect(self.finish_existing_index)
+        self.index_existing_thread.start()
+
+    def finish_existing_index(self):
+        self.index_existing_btn.setEnabled(True)
+        self.log.addItem("انتهت فهرسة التنزيلات القديمة.")
+
     def choose_pdfs_for_extraction(self):
         paths,_=QFileDialog.getOpenFileNames(self,"اختيار ملفات PDF","","PDF files (*.pdf)")
         known={self.pdf_extract_list.item(i).text() for i in range(self.pdf_extract_list.count())}
