@@ -106,7 +106,7 @@ class ImageDatabase:
             "download_error": "TEXT DEFAULT ''",
             "retry_count": "INTEGER DEFAULT 0",
             "last_attempt_at": "TEXT DEFAULT ''",
-            "updated_at": "TEXT DEFAULT '',"
+            "updated_at": "TEXT DEFAULT ''",
         }
         for name, definition in migrations.items():
             if name not in existing:
@@ -148,6 +148,9 @@ class ImageDatabase:
                     "source_webpage_url",
                     "alt_text",
                     "category",
+                    "source_license",
+                    "license_url",
+                    "tags",
                 )
             )
         )
