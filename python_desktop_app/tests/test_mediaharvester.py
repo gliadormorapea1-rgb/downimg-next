@@ -34,3 +34,24 @@ def test_persistent_queue_retries_and_completes(tmp_path: Path):
     assert retry and retry["attempts"] == 1
     store.finish(retry["id"], tmp_path / "file.pdf", "abc123", 42)
     assert store.counts()["done"] == 1
+
+def test_pdf_selection_queue_only_downloads_selected_urls(tmp_path: Path):
+    store = Store(tmp_path / "queue.sqlite3")
+    pdf_a = {"url":"https://example.test/docs/a.pdf","kind":"pdf","page":"https://example.test/docs"}
+    pdf_b = {"url":"https://example.test/docs/b.pdf","kind":"pdf","page":"https://example.test/docs"}
+    image = {"url":"https://example.test/img/a.jpg","kind":"image","page":"https://example.test"}
+    store.add_many([image])
+    store.enqueue_selected([pdf_a, pdf_b])
+    selected = store.next_job([pdf_b["url"]])
+    assert selected and selected["url"] == pdf_b["url"]
+    assert store.next_job([pdf_b["url"]]) is None
+    assert store.next_job([image["url"]]) is not None
+
+def test_selected_pdf_keeps_completed_file_from_duplicate_redownload(tmp_path: Path):
+    store = Store(tmp_path / "queue.sqlite3")
+    item = {"url":"https://example.test/docs/a.pdf","kind":"pdf"}
+    store.enqueue_selected([item])
+    job = store.next_job([item["url"]])
+    store.finish(job["id"], tmp_path / "a.pdf", "hash", 10)
+    store.enqueue_selected([item])
+    assert store.next_job([item["url"]]) is None
