@@ -1,6 +1,6 @@
 # downimg-next
 
-Independent development copy of `gliadormororapea1-rgb/downimg`.
+Independent development copy of `gliadormorapea1-rgb/downimg`.
 
 All enhancements are made in this repository only; the source repository is not modified.
 
