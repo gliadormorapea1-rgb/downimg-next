@@ -116,6 +116,8 @@ class MainWindow(QMainWindow):
             details = ("روابط غير صحيحة: "+", ".join(invalid[:3])) if invalid else "أدخل رابطًا واحدًا على الأقل واختر نوع ملفات."
             QMessageBox.warning(self,"تنبيه",details); return
         self.pdf_candidates=[]; self.pdf_table.setRowCount(0); self.pdf_search.clear(); self.pdf_download.setEnabled(False)
+        ffmpeg_state = "متاح" if shutil.which("ffmpeg") else "غير متاح؛ سيُستخدم أفضل مسار فيديو+صوت مدمج"
+        self.log.addItem(f"إعداد جودة الفيديو: {self.video_quality.currentText()} — FFmpeg: {ffmpeg_state}")
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
             self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value(),
             image_max_mb=self.image_max_mb.value(),video_quality=self.video_quality.currentData()),False)
