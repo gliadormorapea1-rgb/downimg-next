@@ -85,8 +85,6 @@ class ImageDatabase:
                 CREATE INDEX IF NOT EXISTS idx_images_category ON images(category);
                 CREATE INDEX IF NOT EXISTS idx_images_search ON images(search_blob);
                 CREATE INDEX IF NOT EXISTS idx_occ_image ON occurrences(image_id);
-                CREATE INDEX IF NOT EXISTS idx_images_visual_hash ON images(visual_hash);
-                CREATE INDEX IF NOT EXISTS idx_images_license ON images(source_license);
                 """
             )
             self._migrate_schema()
