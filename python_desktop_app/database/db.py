@@ -297,6 +297,32 @@ class ImageDatabase:
             row = self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM images").fetchone()
             return int(row[0]) + 1
 
+
+    @staticmethod
+    def visual_hash_distance(left: str, right: str) -> int:
+        """Return Hamming distance between two 64-bit hexadecimal visual hashes."""
+        try:
+            return (int(left, 16) ^ int(right, 16)).bit_count()
+        except (TypeError, ValueError):
+            return 64
+
+    def find_similar_by_visual_hash(self, visual_hash: str, max_distance: int = 6) -> List[Dict[str, Any]]:
+        """Find visually similar images for human review; never deletes or suppresses them."""
+        if not visual_hash:
+            return []
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM images WHERE visual_hash != '' ORDER BY id DESC"
+            ).fetchall()
+        matches = []
+        for row in rows:
+            item = dict(row)
+            distance = self.visual_hash_distance(visual_hash, item.get("visual_hash", ""))
+            if distance <= max(0, int(max_distance)):
+                item["visual_distance"] = distance
+                matches.append(item)
+        return sorted(matches, key=lambda item: (item["visual_distance"], -item["id"]))
+
     def close(self) -> None:
         with self._lock:
             self.conn.close()
