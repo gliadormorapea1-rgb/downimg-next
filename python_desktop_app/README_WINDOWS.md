@@ -14,6 +14,7 @@ This repository contains two desktop tools that share one Python environment, on
 ### MediaHarvester
 - Add multiple website URLs in one task (one URL per line).
 - Select Images, PDFs and Videos independently.
+- PDF review tab: search discovered PDF files by filename, inspect their source URL, select individual files or all visible results, then explicitly download only the selected PDFs. PDF files are not automatically downloaded during discovery.
 - Sitemap discovery, bounded same-site crawling, robots.txt checks.
 - JavaScript/Playwright rendering, network-resource discovery, CSS backgrounds and lazy-loaded media.
 - Real byte-level download progress, resumable partial files and retry queue.
