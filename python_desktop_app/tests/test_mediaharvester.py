@@ -1,6 +1,7 @@
 from pathlib import Path
 from mediaharvester.db import Store
 from mediaharvester.scanner import classify_url, is_video_page, _extract
+from mediaharvester.gui import parse_input_urls
 
 def test_media_url_classification():
     assert classify_url("https://example.test/a.jpg") == "image"
@@ -55,3 +56,24 @@ def test_selected_pdf_keeps_completed_file_from_duplicate_redownload(tmp_path: P
     store.finish(job["id"], tmp_path / "a.pdf", "hash", 10)
     store.enqueue_selected([item])
     assert store.next_job([item["url"]]) is None
+
+def test_markdown_url_with_escaped_hostname_punctuation():
+    urls, invalid = parse_input_urls(
+        r"[Manual](https://www\\.scribd.com/document/669214155/Manual-of-Poultry-Diseases)"
+    )
+    assert not invalid
+    assert urls == ["https://www.scribd.com/document/669214155/Manual-of-Poultry-Diseases"]
+
+def test_markdown_link_uses_destination_not_link_label():
+    urls, invalid = parse_input_urls(
+        "[AAAP Manual | PDF](https://www.scribd.com/document/661001083/AAAP-Manual)"
+    )
+    assert not invalid
+    assert urls == ["https://www.scribd.com/document/661001083/AAAP-Manual"]
+
+def test_srcset_prefers_largest_image_variant():
+    html = """<img src="/thumb/photo-320.jpg"
+        data-original="/full/photo.jpg"
+        srcset="/thumb/photo-320.jpg 320w, /large/photo-1600.jpg 1600w">"""
+    media, _ = _extract(html, "https://example.test/gallery")
+    assert media == ["https://example.test/large/photo-1600.jpg"]
