@@ -256,6 +256,14 @@ class ImageDatabase:
             rows = self.conn.execute(sql, params).fetchall()
             return [dict(r) for r in rows]
 
+
+    def list_categories(self) -> List[str]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT DISTINCT category FROM images WHERE category != '' ORDER BY category COLLATE NOCASE"
+            ).fetchall()
+            return [str(row[0]) for row in rows]
+
     def get_export_rows(self) -> List[Dict[str, Any]]:
         with self._lock:
             rows = self.conn.execute(
