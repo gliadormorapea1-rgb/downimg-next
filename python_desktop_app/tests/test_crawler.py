@@ -98,3 +98,46 @@ def test_tls_context_keeps_certificate_verification_enabled(monkeypatch):
     context = crawler_ssl.create_default_context()
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
+
+
+def test_database_persists_license_exif_tags_and_retry_metadata(tmp_path: Path):
+    import json
+
+    db = ImageDatabase(tmp_path / "metadata.db")
+    db.insert_image(
+        {
+            "local_filename": "image_0002.jpg",
+            "local_file_path": "Images/Science/image_0002.jpg",
+            "txt_file_path": "Images/Science/image_0002.txt",
+            "category": "Science",
+            "image_hash": "metadata-hash",
+            "image_url": "https://example.org/science.jpg",
+            "source_webpage_url": "https://example.org/science",
+            "source_domain": "example.org",
+            "download_status": "downloaded",
+            "source_license": "CC BY 4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "exif": {"Camera": "Example Camera", "Orientation": 1},
+            "iptc": {"Creator": "Example Author"},
+            "metadata": {"origin": "web", "verified": False},
+            "tags": ["science", "microscopy"],
+            "visual_hash": "phash-123",
+            "download_error": "",
+            "retry_count": 2,
+            "last_attempt_at": "2026-12-31T00:00:00Z",
+        }
+    )
+
+    row = db.find_by_hash("metadata-hash")
+    assert row is not None
+    assert row["source_license"] == "CC BY 4.0"
+    assert row["license_url"].endswith("/4.0/")
+    assert json.loads(row["exif_json"])["Camera"] == "Example Camera"
+    assert json.loads(row["iptc_json"])["Creator"] == "Example Author"
+    assert json.loads(row["metadata_json"])["origin"] == "web"
+    assert json.loads(row["tags_json"]) == ["science", "microscopy"]
+    assert row["visual_hash"] == "phash-123"
+    assert row["retry_count"] == 2
+    assert db.conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert db.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    db.close()
