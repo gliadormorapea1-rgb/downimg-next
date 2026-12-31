@@ -117,13 +117,13 @@ def _browser_extract(page,url,scroll_steps):
           };
           for(const e of document.querySelectorAll('img')) {
             let chosen=null;
-            for(const a of ['data-full','data-original','data-zoom-image','data-hi-res-src','data-large-file','data-original-srcset','data-lazy-srcset','data-srcset','srcset','data-src','data-lazy-src','src']) {
+            for(const a of ['data-full','data-original','data-zoom-image','data-hi-res-src','data-large-file','data-original-srcset','data-lazy-srcset','data-srcset','srcset','data-src','data-lazy-src']) {
               const v=e.getAttribute(a);
               if(!v)continue;
               chosen=a.toLowerCase().includes('srcset')?bestSrcset(v):v;
               if(chosen)break;
             }
-            if(chosen)add(chosen,m); else if(e.currentSrc)add(e.currentSrc,m);
+            if(chosen)add(chosen,m); else if(e.currentSrc)add(e.currentSrc,m); else add(e.getAttribute('src'),m);
           }
           for(const e of document.querySelectorAll('source,video,a,iframe,embed,object,input')) {
             const d=e.tagName==='A'?l:m;
