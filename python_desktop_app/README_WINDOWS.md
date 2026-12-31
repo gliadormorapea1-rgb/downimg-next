@@ -1,60 +1,58 @@
-# Universal Website Image & Caption Crawler (Windows 10 / 11 Desktop Edition)
+# Downimg Suite — Windows 10 / 11
 
-A modular PySide6 desktop application that recursively crawls public websites (including JavaScript-rendered pages via Playwright), extracts images and their original website captions using 8-tier DOM semantics, deduplicates via SHA-256 hashing, stores searchable English & Arabic records in SQLite, writes paired `.txt` metadata files, and exports Excel (`.xlsx`), CSV, and JSON reports.
+This repository contains two desktop tools that share one Python environment, one Playwright Chromium installation, and one launcher.
 
-## Requirements
-- Windows 10 or Windows 11 (64-bit)
-- Python 3.10 or newer (check "Add Python to PATH" during installation)
+## Applications
 
-## Quick Start (One-Click)
-1. Double-click `run_windows.bat`.
-2. Wait for the virtual environment, Python packages, and Playwright Chromium browser to install.
-3. The dark-mode desktop interface will launch automatically.
+### DownimgNext
+- High-resolution image crawling and extraction.
+- JavaScript rendering and bounded lazy-load scrolling.
+- Arabic/English captions and searchable SQLite image database.
+- SHA-256 deduplication, metadata sidecars and Excel/CSV/JSON exports.
+- Pause/resume crawl state.
 
-## Manual Installation
+### MediaHarvester
+- Add multiple website URLs in one task (one URL per line).
+- Select Images, PDFs and Videos independently.
+- Sitemap discovery, bounded same-site crawling, robots.txt checks.
+- JavaScript/Playwright rendering, network-resource discovery, CSS backgrounds and lazy-loaded media.
+- Real byte-level download progress, resumable partial files and retry queue.
+- Expected-vs-downloaded image count report and persistent SQLite download history.
+- yt-dlp support for supported public video pages; no DRM, paywall or login bypass.
+
+## Quick start from source
+1. Install Python 3.11 x64.
+2. Double-click run_windows.bat.
+3. Choose 1 for DownimgNext or 2 for MediaHarvester.
+4. On first launch, the script creates .venv, installs combined requirements and downloads Chromium.
+
+## Build both Windows applications
+1. Install Python 3.11 x64.
+2. Optional: install Inno Setup 6 to create a combined setup EXE.
+3. Run build_windows.bat (or compatibility alias build_exe.bat).
+4. Outputs:
+   - dist\\DownimgNext\\DownimgNext.exe
+   - dist\\MediaHarvester\\MediaHarvester.exe
+   - dist\\installer\\DownimgSuite-Setup.exe when Inno Setup is installed.
+
+Keep each complete application folder; do not copy only its EXE. Chromium browser files are bundled in each folder.
+
+## Manual run
 ```cmd
 python -m venv .venv
-.venv\Scripts\activate
+.venv\\Scripts\\activate
 pip install -r requirements.txt
-playwright install chromium
+python -m playwright install chromium
 python main.py
+python mediaharvester_main.py
 ```
 
-## Running Automated Tests
+## Tests
 ```cmd
-pytest -v tests/
+pytest -q tests
 ```
 
-## Building a Standalone Windows Executable (.exe)
-```cmd
-build_exe.bat
-```
-The compiled executable will be placed in `dist\UniversalImageCrawler\UniversalImageCrawler.exe`.
-
-## Folder Output Structure
-```text
-Website_Archive/
-  Images/
-    <Category>/
-      image_0001.jpg
-      image_0001.txt
-  Database/
-    images.db
-    crawl_state.json
-  Exports/
-    images_index.xlsx
-    images_index.csv
-    images_index.json
-  Logs/
-    crawler.log
-```
-
-## Architecture
-- `main.py` — Application entry point & dark theme bootstrap.
-- `gui/` — PySide6 dark-mode interface, gallery cards, metadata inspector, and worker thread signals.
-- `crawler/` — Recursive async BFS crawler, Playwright renderer, URL normalization, loop detection, robots.txt compliance, pause/resume checkpointing.
-- `extractors/` — High-resolution image extractor (`img`, `srcset`, `picture`, CSS backgrounds, lazy attrs) & 8-tier semantic Arabic/English caption extractor.
-- `downloader/` — Async streaming image downloader with retry/backoff, Pillow dimension validation, SHA-256 deduplication, and paired `.txt` writer.
-- `database/` — Indexed SQLite database with multi-page occurrence tracking and Arabic/English normalization.
-- `exporters/` — Excel (`openpyxl`), UTF-8 BOM CSV, and JSON exporters.
-- `utils/` — Security & SSRF protection, filename sanitization, structured logging, config models.
+## Notes
+- Windows EXEs and installer must be built on Windows; they cannot be validated in this Linux environment.
+- Dynamic discovery is bounded by configured page/depth/scroll limits. Login-only, DRM-protected, blocked or interaction-only content may not be accessible.
+- Respect site terms, copyright, robots.txt and applicable download permissions.
