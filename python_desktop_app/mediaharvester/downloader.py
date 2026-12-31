@@ -128,17 +128,28 @@ def download_video_page(url, root: Path, progress=None):
     folder = Path(root) / "Videos"; folder.mkdir(parents=True, exist_ok=True)
     options = {
         "outtmpl": str(folder / "%(title).180B [%(id)s].%(ext)s"),
-        "noplaylist": True, "continuedl": True, "retries": 3,
-        "fragment_retries": 3, "overwrites": False, "quiet": True,
+        "noplaylist": True, "continuedl": True, "retries": 5,
+        "fragment_retries": 5, "overwrites": False, "quiet": True,
         "no_warnings": True,
+        "format": "bestvideo*+bestaudio/best",
+        "merge_output_format": "mkv",
         "progress_hooks": [lambda data: progress(data) if progress else None],
     }
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)
-        path = Path(ydl.prepare_filename(info))
-        if not path.exists():
-            matches = list(folder.glob(f"*[{info.get('id','')}]*"))
-            path = matches[0] if matches else path
-        if not path.exists(): raise RuntimeError("yt-dlp لم ينتج ملفًا")
+        candidates=[]
+        for item in info.get("requested_downloads") or []:
+            for key in ("filepath","_filename"):
+                if item.get(key): candidates.append(Path(item[key]))
+        for key in ("filepath","_filename"):
+            if info.get(key): candidates.append(Path(info[key]))
+        try: candidates.append(Path(ydl.prepare_filename(info)))
+        except Exception: pass
+        video_id=str(info.get("id") or "")
+        if video_id:
+            candidates.extend(sorted(folder.glob(f"*{video_id}*"),key=lambda p:p.stat().st_mtime,reverse=True))
+        path=next((p for p in candidates if p.is_file() and p.suffix.lower() not in (".part",".ytdl")),None)
+        if path is None: raise RuntimeError("yt-dlp انتهى دون العثور على ملف الفيديو النهائي")
         digest, size = file_hash(path)
+        if size<=0: raise RuntimeError("ملف الفيديو الناتج فارغ")
         return path, digest, size
