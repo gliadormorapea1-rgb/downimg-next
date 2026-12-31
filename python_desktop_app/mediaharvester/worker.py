@@ -13,11 +13,12 @@ class CrawlWorker(QObject):
     log=Signal(str); progress=Signal(int,int); download_progress=Signal(int,int,str)
     pdf_candidates=Signal(object); finished=Signal()
     def __init__(self, urls, kinds, output, max_pages=100, depth=2, sitemap=True,
-                 render_js=True, scroll_steps=8, selected_items=None):
+                 render_js=True, scroll_steps=8, selected_items=None, image_max_mb=512, video_quality="best"):
         super().__init__()
         self.urls=list(urls) if not isinstance(urls,str) else [urls]
         self.kinds=set(kinds); self.output=Path(output); self.max_pages=max_pages; self.depth=depth
         self.sitemap=sitemap; self.render_js=render_js; self.scroll_steps=scroll_steps
+        self.image_max_bytes=max(1,int(image_max_mb))*1024*1024; self.video_quality=video_quality
         self.selected_items=list(selected_items) if selected_items is not None else None
         self.stop_requested=False
         self.store=Store(self.output/".mediaharvester"/"queue.sqlite3")
@@ -31,12 +32,14 @@ class CrawlWorker(QObject):
                         done=int(data.get("downloaded_bytes") or 0)
                         total=data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                         self.download_progress.emit(done,int(total),name)
-                path,digest,size=download_video_page(job["url"],self.output,hook)
+                path,digest,size=download_video_page(job["url"],self.output,hook,video_quality=self.video_quality)
             else:
                 path,digest,size=download_file(
                     job["url"],job["kind"],self.output,
                     progress=lambda done,total:self.download_progress.emit(done,int(total or 0),name),
-                    referer=job.get("page")
+                    referer=job.get("page"),
+                    max_bytes=self.image_max_bytes if job["kind"]=="image" else 8*1024**3,
+                    video_quality=self.video_quality
                 )
             self.store.finish(job["id"],path,digest,size)
             if job["kind"]=="image":
