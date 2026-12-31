@@ -54,10 +54,12 @@ class MainWindow(QMainWindow):
         self.thread=QThread(self); self.worker=CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
             self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value()); self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run); self.worker.log.connect(self.log.addItem)
-        self.worker.progress.connect(lambda p,n:self.statusBar().showMessage(f"صفحات مفحوصة: {p} — ملفات مكتشفة: {n}"))
+        self.worker.progress.connect(self.update_scan_progress)
         self.worker.download_progress.connect(self.update_download_progress)
         self.worker.finished.connect(self.thread.quit); self.worker.finished.connect(self.finish_job)
         self.thread.finished.connect(self.thread.deleteLater); self.thread.start()
+    def update_scan_progress(self, pages, found):
+        self.statusBar().showMessage(f"صفحات مفحوصة: {pages} — ملفات مكتشفة: {found}")
     def update_download_progress(self,done,total,name):
         if total>0:
             self.download_bar.setRange(0,100); self.download_bar.setValue(max(0,min(100,int(done*100/total))))
@@ -76,6 +78,11 @@ class MainWindow(QMainWindow):
             for j,value in enumerate(values): self.table.setItem(i,j,QTableWidgetItem(str(value)))
     def closeEvent(self,event):
         if self.worker: self.worker.stop()
+        if self.thread and self.thread.isRunning():
+            self.statusBar().showMessage("جارٍ إيقاف المهمة الحالية بأمان...")
+            if not self.thread.wait(3000):
+                QMessageBox.information(self, "المهمة تعمل", "انتظر انتهاء الفحص أو التنزيل الحالي قبل إغلاق النافذة.")
+                event.ignore(); return
         event.accept()
 
 def main():
