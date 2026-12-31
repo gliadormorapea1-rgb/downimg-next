@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
     QTabWidget,QHeaderView,QProgressBar,QLineEdit)
 from .worker import CrawlWorker
 from .db import Store
+from exporters.ai_dataset import export_ai_dataset
 
 def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
     """Accept raw URLs and Markdown links pasted from browsers or ChatGPT."""
@@ -58,7 +59,8 @@ class MainWindow(QMainWindow):
         buttons=QHBoxLayout(); self.start=QPushButton("ابدأ الفحص والتنزيل"); self.start.clicked.connect(self.start_job)
         self.stop=QPushButton("إيقاف بعد الملف الحالي"); self.stop.setEnabled(False); self.stop.clicked.connect(self.stop_job)
         refresh=QPushButton("تحديث المكتبة"); refresh.clicked.connect(self.refresh_library)
-        for b in (self.start,self.stop,refresh): buttons.addWidget(b)
+        ai_export=QPushButton("تجهيز Dataset للذكاء الاصطناعي"); ai_export.clicked.connect(self.export_ai_ready_dataset)
+        for b in (self.start,self.stop,refresh,ai_export): buttons.addWidget(b)
         v.addLayout(buttons)
         pr=QHBoxLayout(); self.download_label=QLabel("تقدم التنزيل: في انتظار البدء"); self.download_bar=QProgressBar()
         self.download_bar.setRange(0,100); pr.addWidget(self.download_label); pr.addWidget(self.download_bar,1); v.addLayout(pr)
@@ -135,6 +137,22 @@ class MainWindow(QMainWindow):
         selected=self.selected_pdf_items()
         if not selected: return
         self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected),True)
+    def export_ai_ready_dataset(self):
+        source = QFileDialog.getExistingDirectory(self, "اختر مجلد الصور التي تم تنزيلها", str(self.output))
+        if not source: return
+        pdfs, _ = QFileDialog.getOpenFileNames(self, "اختر ملفات PDF لاستخراج الصور منها", str(self.output), "PDF files (*.pdf)")
+        target = QFileDialog.getExistingDirectory(self, "اختر مجلد إخراج Dataset", str(self.output / "AI_Dataset"))
+        if not target: return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            result = export_ai_dataset([Path(source)], [Path(p) for p in pdfs], Path(target))
+            QMessageBox.information(self, "اكتمل تجهيز Dataset",
+                f"تم تصدير {result['images']} صورة فريدة.\nملف البيانات: {Path(target) / 'manifest.jsonl'}\nالأخطاء: {len(result['errors'])}\n\nكل الصور غير موسومة وموقوفة عن التدريب لحين مراجعة التشخيص والترخيص.")
+            self.log.addItem(f"AI Dataset: {result['images']} صورة — {len(result['errors'])} أخطاء — بوابة التدريب مغلقة للمراجعة.")
+        except Exception as exc:
+            QMessageBox.critical(self, "فشل تصدير Dataset", f"{type(exc).__name__}: {exc}")
+        finally:
+            QApplication.restoreOverrideCursor()
     def update_scan_progress(self,pages,found):
         self.statusBar().showMessage(f"صفحات مفحوصة: {pages} — ملفات مكتشفة: {found}")
     def update_download_progress(self,done,total,name):
