@@ -209,3 +209,9 @@ def test_scanner_rejects_adult_site_before_network_access():
     from mediaharvester.scanner import scan_site
     with pytest.raises(ValueError, match="المحتوى الإباحي"):
         scan_site("https://www.xvideos.com/", {"image"}, render_js=False)
+
+
+def test_adult_domain_blocklist_hosts_format_parser():
+    from utils.site_policy import _parse_blocklist
+    parsed = _parse_blocklist("0.0.0.0 blocked.example\n127.0.0.1 sub.blocked.example\n# comment\n")
+    assert parsed == {"blocked.example", "sub.blocked.example"}
