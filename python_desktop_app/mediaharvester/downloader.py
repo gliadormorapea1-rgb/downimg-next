@@ -50,7 +50,7 @@ def _validate_download_payload(kind, data: bytes, content_type: str, url: str):
                or data.startswith(b"RIFF") or data.startswith(b"OggS")
                or data.startswith(b"\x00\x00\x01\xba")
                or head.startswith(b"#extm3u") or b"<mpd" in head[:1024])
-        if not valid and not ctype.startswith("video/") and ctype not in ("application/vnd.apple.mpegurl","application/x-mpegurl","application/dash+xml","application/octet-stream"):
+        if not valid and not ctype.startswith("video/") and ctype not in ("application/vnd.apple.mpegurl","application/x-mpegurl","application/dash+xml"):
             raise ValueError(f"المحتوى ليس فيديو أو قائمة بث معروفة (Content-Type: {ctype or 'unknown'})")
 
 def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None):
@@ -115,6 +115,8 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                 if progress: progress(size, size)
                 return final, digest, size
         except ValueError:
+            try: temp.unlink(missing_ok=True)
+            except (UnboundLocalError, OSError): pass
             raise
         except Exception as exc:
             last_error = exc
